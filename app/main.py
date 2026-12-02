@@ -128,12 +128,18 @@ def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> bool:
     return False
 
 
-def _apply_windows_titlebar_theme(dark: bool) -> None:
+def _apply_windows_titlebar_theme(dark: bool, window: object | None = None) -> None:
     """Sync Windows 11 native titlebar color with the in-app Light / Dark theme."""
     if os.name != "nt":
         return
     try:
-        hwnd = ctypes.windll.user32.GetActiveWindow()
+        hwnd = 0
+        if window is not None:
+            native = getattr(window, "native", None)
+            if native is not None:
+                hwnd = int(native.Handle.ToInt64())
+        if not hwnd:
+            hwnd = int(ctypes.windll.user32.GetActiveWindow() or 0)
         if not hwnd:
             return
         value = ctypes.c_int(1 if dark else 0)
@@ -148,6 +154,9 @@ def _apply_windows_titlebar_theme(dark: bool) -> None:
 class DesktopBridge:
     """JS-to-Python bridge exposed via window.pywebview.api in desktop mode."""
 
+    def __init__(self) -> None:
+        self.window: object | None = None
+
     def get_environment_info(self) -> dict[str, str]:
         return {
             "webview_cache": str(WEBVIEW_DIR),
@@ -155,7 +164,7 @@ class DesktopBridge:
         }
 
     def set_window_theme(self, theme: str) -> bool:
-        _apply_windows_titlebar_theme(theme == "dark")
+        _apply_windows_titlebar_theme(theme == "dark", self.window)
         return True
 
 
@@ -235,6 +244,7 @@ def run_desktop(web_only: bool = False, port: int | None = None) -> None:
             background_color="#F5F5F7",
             text_select=False,
         )
+        bridge.window = window
         set_desktop_window(window)
 
         # Register native full-path drag-and-drop hook on DOM load!

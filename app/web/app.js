@@ -402,6 +402,9 @@
         if (val.status === "ready") {
           vp.textContent = `✓ 自检通过 (${val.json_checked} JSON · ${val.png_checked} PNG)`;
           vp.className = "validation-badge";
+        } else if (val.status === "issues_found") {
+          vp.textContent = `✕ 自检发现异常 (${(val.json_errors?.length || 0) + (val.png_errors?.length || 0)} 项)`;
+          vp.className = "validation-badge warn";
         } else {
           vp.textContent = `⚠ 自检完成（含提示，${val.json_checked} JSON · ${val.png_checked} PNG）`;
           vp.className = "validation-badge warn";
@@ -412,7 +415,12 @@
     }
 
     const jw = $("jobWarnings");
-    const warns = [...(j.result?.notes || []), ...(j.result?.warnings || [])];
+    const val = j.result?.validation;
+    const valNotes = [];
+    if (val?.json_errors?.length) valNotes.push(`JSON 异常：${val.json_errors.slice(0, 3).join("；")}`);
+    if (val?.png_errors?.length) valNotes.push(`贴图异常：${val.png_errors.slice(0, 3).join("；")}`);
+    if (val?.path_warnings?.length) valNotes.push(`路径提示（${val.path_warnings.length} 项）：${val.path_warnings.slice(0, 3).join("、")}`);
+    const warns = [...(j.result?.notes || []), ...(j.result?.warnings || []), ...valNotes];
     if (!isRun && warns.length > 0) {
       jw.innerHTML = warns.map((w) => `<div>• ${escapeHtml(w)}</div>`).join("");
       jw.classList.remove("hidden");
@@ -564,8 +572,10 @@
   async function pollJob(item) {
     while (item.jobId) {
       await new Promise((r) => setTimeout(r, 120));
+      if (!state.queue.includes(item)) return;
       try {
         const js = await api(`/api/jobs/${item.jobId}`);
+        if (!state.queue.includes(item)) return;
         item.jobState = js;
         if (js.status === "completed") {
           item.status = "done";
@@ -720,11 +730,21 @@
 
     $("btnConvertAll").addEventListener("click", async () => {
       const target = getSelectedItem()?.toVersion;
-      for (const item of state.queue) {
+      const snapshot = [...state.queue];
+      let okCount = 0;
+      let failCount = 0;
+      for (const item of snapshot) {
+        if (!state.queue.includes(item)) continue;
         if (target && item.status === "idle") item.toVersion = target;
         await startConversionForItem(item);
+        if (item.status === "done") okCount++;
+        else if (item.status === "fail") failCount++;
       }
-      showToast(`全部 ${state.queue.length} 个材质包转换完成`);
+      if (failCount === 0) {
+        showToast(`全部 ${okCount} 个材质包转换完成`);
+      } else {
+        showToast(`批量转换结束：成功 ${okCount} 个，失败 ${failCount} 个`, "err");
+      }
     });
 
     $("btnRevealOutput").addEventListener("click", async () => {

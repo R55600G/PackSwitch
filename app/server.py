@@ -224,54 +224,61 @@ async def api_upload(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 def _run_conversion_job(job_id: str, req: ConvertRequest) -> None:
-    src = Path(req.source_path)
-    out_dir = Path(req.output_dir) if req.output_dir else OUTPUT_DIR
-    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        src = Path(req.source_path)
+        out_dir = Path(req.output_dir) if req.output_dir else OUTPUT_DIR
+        out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Clean display stem (strip internal upload uuid prefix if present)
-    raw_stem = src.stem if src.is_file() else src.name
-    if src.parent == UPLOAD_DIR and len(raw_stem) > 9 and raw_stem[8] == "_":
-        raw_stem = raw_stem[9:]
+        # Clean display stem (strip internal upload uuid prefix if present)
+        raw_stem = src.stem if src.is_file() else src.name
+        if src.parent == UPLOAD_DIR and len(raw_stem) > 9 and raw_stem[8] == "_":
+            raw_stem = raw_stem[9:]
 
-    base_name = (req.output_name or f"{raw_stem} [MC {req.to_version}]").strip()
-    # Sanitize illegal Windows filename chars
-    for ch in '<>:"/\\|?*':
-        base_name = base_name.replace(ch, "_")
+        base_name = (req.output_name or f"{raw_stem} [MC {req.to_version}]").strip()
+        # Sanitize illegal Windows filename chars
+        for ch in '<>:"/\\|?*':
+            base_name = base_name.replace(ch, "_")
 
-    if req.output_as_folder:
-        out_path = out_dir / base_name
-    else:
-        out_path = out_dir / (base_name if base_name.lower().endswith(".zip") else f"{base_name}.zip")
+        if req.output_as_folder:
+            out_path = out_dir / base_name
+        else:
+            out_path = out_dir / (base_name if base_name.lower().endswith(".zip") else f"{base_name}.zip")
 
-    opts = ConversionOptions(
-        from_version=req.from_version,
-        to_version=req.to_version,
-        output_as_folder=req.output_as_folder,
-        shader_policy=req.shader_policy,
-        gui_light=req.gui_light,
-        skip_empty_sprites=req.skip_empty_sprites,
-        sanitize_json=req.sanitize_json,
-        description_override=req.description_override,
-    )
+        opts = ConversionOptions(
+            from_version=req.from_version,
+            to_version=req.to_version,
+            output_as_folder=req.output_as_folder,
+            shader_policy=req.shader_policy,
+            gui_light=req.gui_light,
+            skip_empty_sprites=req.skip_empty_sprites,
+            sanitize_json=req.sanitize_json,
+            description_override=req.description_override,
+        )
 
-    def on_progress(step: int, total: int, name: str, detail: str) -> None:
+        def on_progress(step: int, total: int, name: str, detail: str) -> None:
+            with _JOBS_LOCK:
+                job = _JOBS.get(job_id)
+                if job is not None:
+                    job["progress"] = round(step / max(1, total) * 100)
+                    job["step"] = step
+                    job["total_steps"] = total
+                    job["current_step_name"] = name
+                    job["current_detail"] = detail
+                    job["steps"].append({"step": step, "name": name, "detail": detail})
+
+        res = convert_pack(src, out_path, opts, progress_cb=on_progress)
         with _JOBS_LOCK:
             job = _JOBS.get(job_id)
             if job is not None:
-                job["progress"] = round(step / max(1, total) * 100)
-                job["step"] = step
-                job["total_steps"] = total
-                job["current_step_name"] = name
-                job["current_detail"] = detail
-                job["steps"].append({"step": step, "name": name, "detail": detail})
-
-    res = convert_pack(src, out_path, opts, progress_cb=on_progress)
-    with _JOBS_LOCK:
-        job = _JOBS.get(job_id)
-        if job is not None:
-            job["status"] = "completed" if res.success else "failed"
-            job["progress"] = 100 if res.success else job["progress"]
-            job["result"] = res.to_dict()
+                job["status"] = "completed" if res.success else "failed"
+                job["progress"] = 100 if res.success else job["progress"]
+                job["result"] = res.to_dict()
+    except Exception as exc:
+        with _JOBS_LOCK:
+            job = _JOBS.get(job_id)
+            if job is not None:
+                job["status"] = "failed"
+                job["result"] = {"success": False, "error": str(exc)}
 
 
 @app.post("/api/convert")
@@ -304,7 +311,7 @@ def api_job_status(job_id: str) -> dict[str, Any]:
         job = _JOBS.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="找不到转换任务")
-        return dict(job)
+        return {**job, "steps": list(job["steps"])}
 
 
 @app.post("/api/open")
@@ -364,11 +371,18 @@ def api_install_to_game(req: InstallToMinecraftRequest) -> dict[str, Any]:
     target_dir.mkdir(parents=True, exist_ok=True)
     dst = target_dir / src.name
     try:
+        # Guard against deleting/overwriting the exact same file or folder when output_dir == resourcepacks
+        if src.resolve() == dst.resolve():
+            return {"ok": True, "installed_path": str(dst.resolve())}
         if src.is_dir():
-            if dst.exists():
+            if dst.is_dir():
                 shutil.rmtree(dst)
+            elif dst.exists():
+                dst.unlink()
             shutil.copytree(src, dst)
         else:
+            if dst.is_dir():
+                shutil.rmtree(dst)
             shutil.copy2(src, dst)
         return {"ok": True, "installed_path": str(dst.resolve())}
     except Exception as exc:

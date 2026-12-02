@@ -104,20 +104,30 @@ def resolve_version(version_str: str) -> VersionInfo:
     raise ValueError(f"Unsupported Minecraft version: {version_str!r}")
 
 
-def guess_version_by_pack_format(pack_format: int | float | list[int] | None) -> VersionInfo | None:
+def guess_version_by_pack_format(pack_format: int | float | str | list[int] | None) -> VersionInfo | None:
     """Return the canonical VersionInfo matching a declared pack_format number."""
     if pack_format is None:
         return None
     major: int
     minor: int = 0
-    if isinstance(pack_format, list) and len(pack_format) >= 1:
-        major = int(pack_format[0])
-        minor = int(pack_format[1]) if len(pack_format) > 1 else 0
-    elif isinstance(pack_format, float):
-        major = int(pack_format)
-        minor = int(round((pack_format - major) * 10))
-    else:
-        major = int(pack_format)
+    try:
+        if isinstance(pack_format, list) and len(pack_format) >= 1:
+            major = int(pack_format[0])
+            minor = int(pack_format[1]) if len(pack_format) > 1 else 0
+        elif isinstance(pack_format, float):
+            major = int(pack_format)
+            minor = int(round((pack_format - major) * 10))
+        elif isinstance(pack_format, (int, str)):
+            s = str(pack_format).strip()
+            if "." in s:
+                a, b = s.split(".", 1)
+                major, minor = int(a), int(b)
+            else:
+                major = int(s)
+        else:
+            return None
+    except (TypeError, ValueError):
+        return None
 
     versions = get_all_versions()
     # Exact major+minor matches (prefer highest release version in that format bucket)

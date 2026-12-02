@@ -312,12 +312,13 @@ def _apply_name_renames_forwards(pack_root: Path, src_v: VersionInfo, dst_v: Ver
             if copy_asset_with_mcmeta(models / "item" / f"{orig}.json", models / "item" / f"{dye}.json"):
                 count += 1
 
-    # 1.15 iron_golem folder move
+    # 1.15 iron_golem folder move + enchant glint colorization (MUST happen before 1.19.4 glint split!)
     if _crossed(src_v, dst_v, 182):
         ent = textures / "entity"
         if (ent / "iron_golem.png").is_file():
             if move_asset_with_mcmeta(ent / "iron_golem.png", ent / "iron_golem" / "iron_golem.png"):
                 count += 1
+        convert_enchant_glint_1_15(pack_root, forwards=True)
 
     # 1.17 renames + squid folder move
     if _crossed(src_v, dst_v, 201):
@@ -379,7 +380,12 @@ def _apply_name_renames_forwards(pack_root: Path, src_v: VersionInfo, dst_v: Ver
         count += _rename_in_dir(blockstates, blocks_map["1_21_9"], (".json",))
         count += _rename_in_dir(mc / "items", items_map["1_21_9"], (".json",))
 
-    # 1.20.5 -> 26.4 exact SHA-verified modern asset moves
+    return count
+
+
+def _apply_modern_asset_moves_forwards(pack_root: Path, src_v: VersionInfo, dst_v: VersionInfo) -> int:
+    """Apply 1.20.5 -> 26.4 exact SHA-verified modern asset moves (run AFTER slicers)."""
+    count = 0
     modern_milestones = _load_data("asset_moves_modern.json")
     for milestone in modern_milestones:
         if _crossed(src_v, dst_v, milestone["order"]):
@@ -389,12 +395,26 @@ def _apply_name_renames_forwards(pack_root: Path, src_v: VersionInfo, dst_v: Ver
                 if p_src.is_file():
                     if move_asset_with_mcmeta(p_src, p_dst):
                         count += 1
+    return count
 
+
+def _apply_modern_asset_moves_backwards(pack_root: Path, src_v: VersionInfo, dst_v: VersionInfo) -> int:
+    """Reverse 26.4 -> 1.20.5 SHA-verified modern asset moves (run BEFORE reverse slicers)."""
+    count = 0
+    modern_milestones = _load_data("asset_moves_modern.json")
+    for milestone in reversed(modern_milestones):
+        if _crossed_down(src_v, dst_v, milestone["order"]):
+            for rel_old, rel_new in milestone["moves"]:
+                p_new = pack_root / rel_new
+                p_old = pack_root / rel_old
+                if p_new.is_file():
+                    if move_asset_with_mcmeta(p_new, p_old):
+                        count += 1
     return count
 
 
 def _apply_name_renames_backwards(pack_root: Path, src_v: VersionInfo, dst_v: VersionInfo) -> int:
-    """Apply all reverse directory and file renames across 26.4 -> 1.7."""
+    """Apply reverse directory and file renames across 26.4 -> 1.7 (modern moves handled separately)."""
     mc = pack_root / "assets" / "minecraft"
     if not mc.is_dir():
         return 0
@@ -408,26 +428,21 @@ def _apply_name_renames_backwards(pack_root: Path, src_v: VersionInfo, dst_v: Ve
     textures = mc / "textures"
     blockstates = mc / "blockstates"
 
-    # Reverse modern SHA-verified asset moves (newest -> oldest!)
-    modern_milestones = _load_data("asset_moves_modern.json")
-    for milestone in reversed(modern_milestones):
-        if _crossed_down(src_v, dst_v, milestone["order"]):
-            for rel_old, rel_new in milestone["moves"]:
-                p_new = pack_root / rel_new
-                p_old = pack_root / rel_old
-                if p_new.is_file():
-                    if move_asset_with_mcmeta(p_new, p_old):
-                        count += 1
-
-    # Reverse 1.21.9 iron_chain -> chain
+    # Reverse 1.21.9 iron_chain -> chain (including items/ definitions!)
     if _crossed_down(src_v, dst_v, 250):
         count += _rename_in_dir(models / "block", blocks_map["1_21_9"], (".json",))
         count += _rename_in_dir(models / "item", items_map["1_21_9"], (".json",))
         count += _rename_in_dir(blockstates, blocks_map["1_21_9"], (".json",))
+        count += _rename_in_dir(mc / "items", items_map["1_21_9"], (".json",))
 
     # Reverse 1.21.5 creaking_heart_awake -> active
     if _crossed_down(src_v, dst_v, 245):
         count += _rename_in_dir(models / "block", blocks_map["1_21_5"], (".json",))
+
+    # Downgrade 1.21.4+ assets/*/items/*.json back into models/item/*.json overrides
+    # BEFORE pre-1.21.4 model renames change filenames (e.g. turtle_scute -> scute, short_grass -> grass)
+    if _crossed_down(src_v, dst_v, 244):
+        downgrade_items_to_overrides_pre_1_21_4(pack_root)
 
     # Reverse 1.21.4 elytra_broken -> broken_elytra
     if _crossed_down(src_v, dst_v, 244):
@@ -447,7 +462,7 @@ def _apply_name_renames_backwards(pack_root: Path, src_v: VersionInfo, dst_v: Ve
         count += _rename_in_dir(models / "item", i203, (".json",))
         count += _rename_in_dir(blockstates, b203, (".json",))
 
-    # Reverse 1.19.4 enchanted_glint_item/entity -> enchanted_item_glint
+    # Reverse 1.19.4 enchanted_glint_item/entity -> enchanted_item_glint & remove 1.19.4-only slider.png
     if _crossed_down(src_v, dst_v, 224):
         misc = textures / "misc"
         for cand in ("enchanted_glint_item.png", "enchanted_glint_entity.png", "enchanted_glint_armor.png"):
@@ -455,7 +470,13 @@ def _apply_name_renames_backwards(pack_root: Path, src_v: VersionInfo, dst_v: Ve
             if p.is_file():
                 move_asset_with_mcmeta(p, misc / "enchanted_item_glint.png", overwrite=False)
                 p.unlink(missing_ok=True)
+                (misc / f"{cand}.mcmeta").unlink(missing_ok=True)
                 count += 1
+        slider = textures / "gui" / "slider.png"
+        if slider.is_file():
+            slider.unlink(missing_ok=True)
+            (textures / "gui" / "slider.png.mcmeta").unlink(missing_ok=True)
+            count += 1
 
     # Reverse 1.19 doors
     if _crossed_down(src_v, dst_v, 222):
@@ -533,7 +554,7 @@ def _apply_name_renames_backwards(pack_root: Path, src_v: VersionInfo, dst_v: Ve
         if (ent / "end_crystal").is_dir():
             rename_case_safe(ent / "end_crystal", ent / "endercrystal")
             count += 1
-        count += _rename_entities_scoped(ent, entities_map, forwards=True)
+        count += _rename_entities_scoped(ent, entities_map, forwards=False)
 
     return count
 
@@ -1251,26 +1272,9 @@ def convert_pack(
     notes: list[str] = []
     warnings: list[str] = []
 
-    target_v = resolve_version(options.to_version)
-
-    # Resolve source version (auto-detect or explicit)
-    if options.from_version.strip().lower() == "auto":
-        inspection = inspect_pack(source_path)
-        source_v = resolve_version(inspection.detected_version)
-        notes.append(f"自动识别源版本：{source_v.id}（置信度：{inspection.detection_confidence}）")
-    else:
-        source_v = resolve_version(options.from_version)
-
-    if target_v.order > source_v.order:
-        direction = "upgrade"
-    elif target_v.order < source_v.order:
-        direction = "downgrade"
-    else:
-        direction = "normalize"
-
-    forwards = direction != "downgrade"
-
-    # Build ordered list of conversion phases
+    source_v: VersionInfo | None = None
+    target_v: VersionInfo | None = None
+    direction = "normalize"
     work_session = WORK_DIR / f"job_{uuid.uuid4().hex[:10]}"
     total_steps = 10
     step_idx = 0
@@ -1283,6 +1287,25 @@ def convert_pack(
             progress_cb(min(step_idx, total_steps), total_steps, name, detail)
 
     try:
+        target_v = resolve_version(options.to_version)
+
+        # Resolve source version (auto-detect or explicit)
+        if options.from_version.strip().lower() == "auto":
+            inspection = inspect_pack(source_path)
+            source_v = resolve_version(inspection.detected_version)
+            notes.append(f"自动识别源版本：{source_v.id}（置信度：{inspection.detection_confidence}）")
+        else:
+            source_v = resolve_version(options.from_version)
+
+        if target_v.order > source_v.order:
+            direction = "upgrade"
+        elif target_v.order < source_v.order:
+            direction = "downgrade"
+        else:
+            direction = "normalize"
+
+        forwards = direction != "downgrade"
+
         # 1. Extract & unwrap
         pack_root, extract_notes = extract_pack(source_path, work_session)
         notes.extend(extract_notes)
@@ -1301,7 +1324,6 @@ def convert_pack(
 
         if direction == "upgrade":
             renamed = _apply_name_renames_forwards(pack_root, source_v, target_v)
-            emit("资源路径与命名迁移", f"完成了 {renamed} 项方块/物品/实体/装备/纹饰路径迁移")
 
             if _crossed(source_v, target_v, 120):
                 item_dir = "item" if target_v.order >= 160 else "items"
@@ -1327,8 +1349,6 @@ def convert_pack(
                 ch_cnt = convert_chests_1_15_forwards(pack_root)
                 if ch_cnt:
                     tex_details.append(f"1.15 箱子 UV 翻转与拆分 {ch_cnt} 组")
-                if convert_enchant_glint_1_15(pack_root, forwards=True):
-                    tex_details.append("1.15 附魔光效着色")
 
             if _crossed(source_v, target_v, 212):
                 if patch_inventory_effect_1_18(pack_root, forwards=True):
@@ -1371,10 +1391,17 @@ def convert_pack(
                 if s262["sprites_created"]:
                     tex_details.append(f"26.2 床与告示牌方块化重映射 {s262['sprites_created']} 张")
 
+            # Run 1.20.6 -> 26.4 modern asset moves AFTER slicers so slicer outputs
+            # (e.g. fishing_hook, effect_background_small, social_interactions) are also moved cleanly!
+            renamed += _apply_modern_asset_moves_forwards(pack_root, source_v, target_v)
+            emit("资源路径与命名迁移", f"完成了 {renamed} 项方块/物品/实体/装备/纹饰路径迁移")
             emit("贴图切片与图集重构", "；".join(tex_details) if tex_details else "无需重构图集切片")
 
         elif direction == "downgrade":
-            # Modern reverse image ops FIRST while textures/block & textures/gui/sprites are still in modern paths!
+            # Reverse 26.4 -> 1.20.6 modern asset moves FIRST so sprites return to their pre-move paths
+            # before reverse slicers stitch them back!
+            renamed = _apply_modern_asset_moves_backwards(pack_root, source_v, target_v)
+
             if _crossed_down(source_v, target_v, 262):
                 rb = reverse_slicer_26_2(pack_root, _load_data("slicer_26_2.json"))
                 if rb:
@@ -1392,7 +1419,9 @@ def convert_pack(
 
             if _crossed_down(source_v, target_v, 232):
                 s20_spec = _load_data("slicer_1_20_2.json")
-                r20 = run_reverse_stitch(pack_root, s20_spec["slices"], delete_sprites=False)
+                for src_rel, dst_rel in s20_spec.get("moves", []):
+                    move_asset_with_mcmeta(pack_root / dst_rel, pack_root / src_rel)
+                r20 = run_reverse_stitch(pack_root, s20_spec["slices"], delete_sprites=True)
                 if r20["sheets_rebuilt"]:
                     tex_details.append(f"回拼 1.20.1 及以下 GUI 图集 {r20['sheets_rebuilt']} 张")
 
@@ -1406,12 +1435,12 @@ def convert_pack(
                     tex_details.append(f"还原 1.14 箱子 UV 与大箱子 {ch_cnt} 组")
 
             if _crossed_down(source_v, target_v, 170):
-                r14 = run_reverse_stitch(pack_root, _load_data("slicer_1_14.json"), delete_sprites=False)
+                r14 = run_reverse_stitch(pack_root, _load_data("slicer_1_14.json"), delete_sprites=True)
                 if r14["sheets_rebuilt"]:
                     tex_details.append(f"回拼 1.13 粒子/画/状态图集 {r14['sheets_rebuilt']} 张")
 
             # Now run reverse path/name migrations (26.4 -> 1.13 flattening reverse)
-            renamed = _apply_name_renames_backwards(pack_root, source_v, target_v)
+            renamed += _apply_name_renames_backwards(pack_root, source_v, target_v)
             emit("资源路径与命名迁移", f"完成了 {renamed} 项方块/物品/实体/装备/纹饰反向迁移")
 
             # Post-rename legacy image ops (glint now at enchanted_item_glint, water at blocks/, compass at items/)
@@ -1445,9 +1474,10 @@ def convert_pack(
             if id_stats["items_created"] or id_stats["overrides_cleaned"]:
                 item_def_note = f"，生成 1.21.4+ 物品定义 {id_stats['items_created']} 个"
         elif direction == "downgrade" and _crossed_down(source_v, target_v, 244):
+            # Already downgraded in Step 3 before pre-1.21.4 model renames; sweep any remaining items/
             id_stats = downgrade_items_to_overrides_pre_1_21_4(pack_root)
-            if id_stats["models_updated"]:
-                item_def_note = f"，回写传统 overrides {id_stats['models_updated']} 个"
+            if id_stats["models_updated"] or id_stats["items_removed"]:
+                item_def_note = "，已还原传统 overrides"
 
         # If targeting 1.7, strip models/ & blockstates/ which 1.7 doesn't support
         if target_v.order <= 105:
@@ -1511,8 +1541,8 @@ def convert_pack(
             success=False,
             source_path=str(source_path),
             output_path=str(output_path),
-            from_version=source_v.id,
-            to_version=target_v.id,
+            from_version=source_v.id if source_v else options.from_version,
+            to_version=target_v.id if target_v else options.to_version,
             direction=direction,
             elapsed_ms=elapsed,
             steps_log=steps_log,

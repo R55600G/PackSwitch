@@ -195,7 +195,8 @@ def rename_case_safe(src: Path, dst: Path) -> bool:
     """Safely rename a file or directory on case-insensitive filesystems (Windows NTFS)."""
     if not src.exists():
         return False
-    if src == dst:
+    # IMPORTANT: Path.__eq__ is case-insensitive on Windows! Must compare exact string paths.
+    if str(src) == str(dst):
         return True
     dst.parent.mkdir(parents=True, exist_ok=True)
 

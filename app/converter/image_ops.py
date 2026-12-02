@@ -386,6 +386,11 @@ def convert_compass_clock_backwards(pack_root: Path, item_dir_name: str = "items
                         fim = fim.resize((fw, fh), Image.Resampling.NEAREST)
                     strip.paste(fim, (0, i * fh))
         _save_png(strip, items_dir / f"{base_name}.png")
+        for p in existing:
+            p.unlink(missing_ok=True)
+            m = p.with_name(p.name + ".mcmeta")
+            if m.exists():
+                m.unlink(missing_ok=True)
         rebuilt += 1
     return rebuilt
 
@@ -857,6 +862,11 @@ def run_moon_phases_1_21_11(pack_root: Path, spec: dict[str, Any], forwards: boo
             canvas.paste(im, (dx, dy))
             count += 1
         _save_png(canvas, sheet_path)
+        for p, _ in existing:
+            p.unlink(missing_ok=True)
+            m = p.with_name(p.name + ".mcmeta")
+            if m.exists():
+                m.unlink(missing_ok=True)
         return count
 
 
@@ -915,7 +925,7 @@ def reverse_slicer_26_2(pack_root: Path, specs: list[dict[str, Any]]) -> int:
                     pw, ph = (bh, bw) if rot_swaps else (bw, bh)
                     sub = _crop_scaled(im, [ox, oy, pw, ph, ow, oh])
                     for op in reversed(ops):
-                        sub = _apply_op(sub, inverse_op.get(op, op))
+                        sub = _apply_op(sub, inverse_op.get(op, op) if isinstance(op, str) else op)
                     dx = round(bx * cw / tw)
                     dy = round(by * ch / th)
                     dw = max(1, round(bw * cw / tw))
@@ -927,7 +937,7 @@ def reverse_slicer_26_2(pack_root: Path, specs: list[dict[str, Any]]) -> int:
                 bx, by, bw, bh, tw, th = out_spec["box"]
                 sub = im
                 for op in reversed(out_spec.get("ops", [])):
-                    sub = _apply_op(sub, inverse_op.get(op, op))
+                    sub = _apply_op(sub, inverse_op.get(op, op) if isinstance(op, str) else op)
                 dx = round(bx * cw / tw)
                 dy = round(by * ch / th)
                 dw = max(1, round(bw * cw / tw))

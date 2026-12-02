@@ -14,6 +14,13 @@ from typing import Any
 from .io_utils import read_json_lenient, write_json_strict
 
 
+def _safe_float(val: Any) -> float | None:
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def _ensure_ns(model_ref: str, default_ns: str = "minecraft") -> str:
     if ":" in model_ref:
         return model_ref
@@ -51,8 +58,11 @@ def _build_override_tree(
         for o in clean:
             pred = dict(o["predicate"])
             if "custom_model_data" in pred:
-                val = float(pred.pop("custom_model_data"))
-                by_cmd.setdefault(val, []).append({"predicate": pred, "model": o["model"]})
+                val = _safe_float(pred.pop("custom_model_data"))
+                if val is not None:
+                    by_cmd.setdefault(val, []).append({"predicate": pred, "model": o["model"]})
+                else:
+                    without_cmd.append(o)
             else:
                 without_cmd.append(o)
 
@@ -97,7 +107,9 @@ def _build_override_tree(
                 arrow_model = o["model"]
             elif p.get("pulling"):
                 if "pull" in p:
-                    pull_entries.append((float(p["pull"]), o["model"]))
+                    pv = _safe_float(p["pull"])
+                    if pv is not None:
+                        pull_entries.append((pv, o["model"]))
                 else:
                     pull_base = o["model"]
 
@@ -139,7 +151,9 @@ def _build_override_tree(
         for o in clean:
             p = o["predicate"]
             if "pull" in p:
-                pull_entries.append((float(p["pull"]), o["model"]))
+                pv = _safe_float(p["pull"])
+                if pv is not None:
+                    pull_entries.append((pv, o["model"]))
             elif p.get("pulling"):
                 pull_base = o["model"]
         pull_entries.sort(key=lambda x: x[0])
@@ -166,7 +180,9 @@ def _build_override_tree(
         dmg_entries = []
         for o in clean:
             if "damage" in o["predicate"]:
-                dmg_entries.append((float(o["predicate"]["damage"]), o["model"]))
+                dv = _safe_float(o["predicate"]["damage"])
+                if dv is not None:
+                    dmg_entries.append((dv, o["model"]))
         dmg_entries.sort(key=lambda x: x[0])
         return {
             "type": "minecraft:range_dispatch",
@@ -179,7 +195,7 @@ def _build_override_tree(
     # 5. Compass (angle)
     if "angle" in all_keys:
         angle_entries = sorted(
-            [(float(o["predicate"]["angle"]), o["model"]) for o in clean if "angle" in o["predicate"]],
+            [(v, o["model"]) for o in clean if "angle" in o["predicate"] and (v := _safe_float(o["predicate"]["angle"])) is not None],
             key=lambda x: x[0],
         )
         return {
@@ -194,7 +210,7 @@ def _build_override_tree(
     # 6. Clock (time)
     if "time" in all_keys:
         time_entries = sorted(
-            [(float(o["predicate"]["time"]), o["model"]) for o in clean if "time" in o["predicate"]],
+            [(v, o["model"]) for o in clean if "time" in o["predicate"] and (v := _safe_float(o["predicate"]["time"])) is not None],
             key=lambda x: x[0],
         )
         return {
@@ -209,7 +225,7 @@ def _build_override_tree(
     # 7. Bundle (filled)
     if "filled" in all_keys:
         fill_entries = sorted(
-            [(float(o["predicate"]["filled"]), o["model"]) for o in clean if "filled" in o["predicate"]],
+            [(v, o["model"]) for o in clean if "filled" in o["predicate"] and (v := _safe_float(o["predicate"]["filled"])) is not None],
             key=lambda x: x[0],
         )
         return {
@@ -285,7 +301,11 @@ def migrate_overrides_to_items_1_21_4(pack_root: Path) -> dict[str, int]:
     return stats
 
 
-def _extract_overrides_from_tree(node: dict[str, Any], inherited_pred: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def _extract_overrides_from_tree(
+    node: dict[str, Any],
+    inherited_pred: dict[str, Any] | None = None,
+    item_name: str = "",
+) -> list[dict[str, Any]]:
     """Reverse-convert a 1.21.4+ item model definition tree into legacy overrides."""
     if not isinstance(node, dict):
         return []
@@ -311,37 +331,43 @@ def _extract_overrides_from_tree(node: dict[str, Any], inherited_pred: dict[str,
         }
         legacy_key = prop_map.get(prop)
         if "fallback" in node:
-            out.extend(_extract_overrides_from_tree(node["fallback"], pred))
+            out.extend(_extract_overrides_from_tree(node["fallback"], pred, item_name))
         if legacy_key:
             for entry in node.get("entries", []):
                 if not isinstance(entry, dict) or "threshold" not in entry or "model" not in entry:
                     continue
                 sub_pred = dict(pred)
                 sub_pred[legacy_key] = entry["threshold"]
-                out.extend(_extract_overrides_from_tree(entry["model"], sub_pred))
+                out.extend(_extract_overrides_from_tree(entry["model"], sub_pred, item_name))
         return out
 
     if t == "condition":
         prop = node.get("property", "").removeprefix("minecraft:")
+        using_key_by_item = {
+            "shield": "blocking",
+            "trident": "throwing",
+            "goat_horn": "tooting",
+            "brush": "brushing",
+        }
         cond_map = {
             "fishing_rod/cast": "cast",
             "broken": "broken",
-            "using_item": "pulling",
+            "using_item": using_key_by_item.get(item_name.lower(), "pulling"),
             "damaged": "damaged",
         }
         legacy_key = cond_map.get(prop)
         if "on_false" in node:
-            out.extend(_extract_overrides_from_tree(node["on_false"], pred))
+            out.extend(_extract_overrides_from_tree(node["on_false"], pred, item_name))
         if legacy_key and "on_true" in node:
             sub_pred = dict(pred)
             sub_pred[legacy_key] = 1
-            out.extend(_extract_overrides_from_tree(node["on_true"], sub_pred))
+            out.extend(_extract_overrides_from_tree(node["on_true"], sub_pred, item_name))
         return out
 
     if t == "select":
         prop = node.get("property", "").removeprefix("minecraft:")
         if "fallback" in node:
-            out.extend(_extract_overrides_from_tree(node["fallback"], pred))
+            out.extend(_extract_overrides_from_tree(node["fallback"], pred, item_name))
         if prop == "charge_type":
             for case in node.get("cases", []):
                 if not isinstance(case, dict) or "model" not in case:
@@ -350,7 +376,7 @@ def _extract_overrides_from_tree(node: dict[str, Any], inherited_pred: dict[str,
                 sub_pred["charged"] = 1
                 if case.get("when") == "rocket":
                     sub_pred["firework"] = 1
-                out.extend(_extract_overrides_from_tree(case["model"], sub_pred))
+                out.extend(_extract_overrides_from_tree(case["model"], sub_pred, item_name))
         return out
 
     return out
@@ -377,9 +403,9 @@ def downgrade_items_to_overrides_pre_1_21_4(pack_root: Path) -> dict[str, int]:
             data, _, err = read_json_lenient(item_file)
             if err or not isinstance(data, dict) or not isinstance(data.get("model"), dict):
                 continue
-            overrides = _extract_overrides_from_tree(data["model"])
+            rel = item_file.relative_to(items_dir)
+            overrides = _extract_overrides_from_tree(data["model"], item_name=rel.stem)
             if overrides:
-                rel = item_file.relative_to(items_dir)
                 model_path = item_models_dir / rel
                 if model_path.is_file():
                     mdata, _, merr = read_json_lenient(model_path)

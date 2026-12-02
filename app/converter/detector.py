@@ -128,10 +128,21 @@ def _detect_version_from_signals(
     if isinstance(mcmeta, dict) and isinstance(mcmeta.get("pack"), dict):
         p = mcmeta["pack"]
         if "max_format" in p or "min_format" in p:
-            fmt = p.get("max_format", p.get("min_format"))
+            max_f = p.get("max_format")
+            min_f = p.get("min_format")
+            # Preserve exact [major, minor] from min_format when max_format is the matching scalar major int
+            if (
+                isinstance(max_f, int)
+                and isinstance(min_f, list)
+                and len(min_f) >= 2
+                and min_f[0] == max_f
+            ):
+                fmt = min_f
+            else:
+                fmt = max_f if max_f is not None else min_f
             declared_ver = guess_version_by_pack_format(fmt)
             declared_label = str(fmt)
-            evidence.append(f"pack.mcmeta 声明 min/max_format: {p.get('min_format')} ~ {p.get('max_format')}")
+            evidence.append(f"pack.mcmeta 声明 min/max_format: {min_f} ~ {max_f}")
         elif "pack_format" in p:
             pf = p["pack_format"]
             declared_ver = guess_version_by_pack_format(pf)
@@ -294,11 +305,16 @@ def inspect_pack(source: Path) -> PackInspection:
                 if info.is_dir():
                     continue
                 decoded = decode_zip_filename(info).replace("\\", "/").strip("/")
-                if not decoded or decoded.startswith("__MACOSX/") or "/.DS_Store" in decoded or decoded.endswith(".DS_Store"):
+                parts = decoded.split("/") if decoded else []
+                if (
+                    not parts
+                    or parts[0] == "__MACOSX"
+                    or any(pt in (".DS_Store", "Thumbs.db", "desktop.ini") or pt.startswith("._") for pt in parts)
+                ):
                     continue
                 low = decoded.lower()
-                # Only read pack.mcmeta and pack.png bytes during fast inspection
-                if low.endswith("pack.mcmeta") or low.endswith("pack.png"):
+                # Only read actual pack.mcmeta and pack.png bytes during fast inspection
+                if low in ("pack.mcmeta", "pack.png") or low.endswith("/pack.mcmeta") or low.endswith("/pack.png"):
                     try:
                         rel_entries[decoded] = zf.read(info)
                     except Exception:
@@ -310,11 +326,12 @@ def inspect_pack(source: Path) -> PackInspection:
             if p.is_dir():
                 continue
             rel = p.relative_to(source).as_posix()
-            if rel.startswith("__MACOSX/") or p.name in (".DS_Store", "Thumbs.db"):
+            parts = rel.split("/")
+            if parts[0] == "__MACOSX" or any(pt in (".DS_Store", "Thumbs.db", "desktop.ini") or pt.startswith("._") for pt in parts):
                 continue
             size_bytes += p.stat().st_size
             low = rel.lower()
-            if low.endswith("pack.mcmeta") or low.endswith("pack.png"):
+            if low in ("pack.mcmeta", "pack.png") or low.endswith("/pack.mcmeta") or low.endswith("/pack.png"):
                 try:
                     rel_entries[rel] = p.read_bytes()
                 except Exception:

@@ -459,3 +459,99 @@ def test_fastapi_endpoints_end_to_end(tmp_path: Path):
     assert st["status"] == "completed", st
     assert st["result"]["success"] is True
     assert Path(st["result"]["output_path"]).is_file()
+
+
+def test_audit_regressions_ntfs_case_glint_slicer_moves_and_roundtrip(tmp_path: Path):
+    """Regression suite covering deep-audit fixes:
+    1. Windows NTFS case-only filename lowercasing (cobblestone_mossyOLD.png -> lowercase)
+    2. 1.8 -> 26.4 enchant glint colorized BEFORE 1.19.4 split
+    3. Slicer -> modern asset move ordering (fishing_hook -> fishing/fishing_hook,
+       effect_background_small -> effect_background, social_interactions -> pause_menu/feedback)
+    4. Clean downgrade removes leftover celestial/ & slider.png & preserves shield blocking predicate
+    5. Same-path install-to-game guard & malformed pack_format/invalid version resilience
+    """
+    from PIL import Image
+    import io
+
+    src_dir = tmp_path / "audit_src_1_8"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    (src_dir / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"pack_format": 1, "description": "Audit Pack"}}),
+        encoding="utf-8",
+    )
+    # 1. Uppercase texture filename (tests Windows NTFS case-only rename!)
+    p_upper = src_dir / "assets/minecraft/textures/blocks/cobblestone_mossyOLD.png"
+    p_upper.parent.mkdir(parents=True, exist_ok=True)
+    p_upper.write_bytes(_png_bytes(16, 16, (100, 120, 100, 255)))
+
+    # 2. Pure white grayscale 1.8 enchant glint -> must become purple-tinted after 1.15+ upgrade!
+    p_glint = src_dir / "assets/minecraft/textures/misc/enchanted_item_glint.png"
+    p_glint.parent.mkdir(parents=True, exist_ok=True)
+    p_glint.write_bytes(_png_bytes(16, 16, (255, 255, 255, 255)))
+
+    # 3. 1.8 particles.png (yields fishing_hook in 1.14 -> moved to entity/fishing/fishing_hook in 26.1)
+    p_part = src_dir / "assets/minecraft/textures/particle/particles.png"
+    p_part.parent.mkdir(parents=True, exist_ok=True)
+    p_part.write_bytes(_png_bytes(128, 128, (200, 180, 90, 255)))
+
+    # 4. 1.8 inventory.png + widgets.png (yields effect_background_small -> 1.21.11 effect_background, slider)
+    p_inv = src_dir / "assets/minecraft/textures/gui/container/inventory.png"
+    p_inv.parent.mkdir(parents=True, exist_ok=True)
+    p_inv.write_bytes(_png_bytes(256, 256, (180, 180, 180, 255)))
+    p_wid = src_dir / "assets/minecraft/textures/gui/widgets.png"
+    p_wid.write_bytes(_png_bytes(256, 256, (140, 140, 140, 255)))
+
+    # 5. Shield blocking override + moon_phases.png
+    p_shield = src_dir / "assets/minecraft/models/item/shield.json"
+    p_shield.parent.mkdir(parents=True, exist_ok=True)
+    p_shield.write_text(json.dumps({
+        "parent": "builtin/entity",
+        "overrides": [{"predicate": {"blocking": 1}, "model": "item/shield_blocking"}],
+    }), encoding="utf-8")
+    p_moon = src_dir / "assets/minecraft/textures/environment/moon_phases.png"
+    p_moon.parent.mkdir(parents=True, exist_ok=True)
+    p_moon.write_bytes(_png_bytes(64, 32, (230, 230, 255, 255)))
+
+    # Upgrade 1.8.9 -> 26.4
+    out_26_4 = tmp_path / "audit_26_4.zip"
+    res_up = convert_pack(src_dir, out_26_4, ConversionOptions(from_version="1.8.9", to_version="26.4"))
+    assert res_up.success, res_up.error
+    assert res_up.validation["status"] == "ready", res_up.validation
+    assert res_up.validation["path_warnings"] == []
+
+    with zipfile.ZipFile(out_26_4, "r") as zf:
+        names = set(zf.namelist())
+        assert "assets/minecraft/textures/block/cobblestone_mossyold.png" in names
+        assert "assets/minecraft/textures/block/cobblestone_mossyOLD.png" not in names
+        assert "assets/minecraft/textures/entity/fishing/fishing_hook.png" in names
+        assert "assets/minecraft/textures/gui/sprites/container/inventory/effect_background.png" in names
+        assert "assets/minecraft/items/shield.json" in names
+        # Enchant glint must be purple-tinted (B > R > G), NOT raw white (255, 255, 255)!
+        glint_im = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/misc/enchanted_glint_item.png")))
+        r, g, b, _ = glint_im.convert("RGBA").getpixel((0, 0))
+        assert b > r > g, f"Expected 1.15+ purple tint, got {(r, g, b)}"
+
+    # Downgrade 26.4 -> 1.8.9
+    out_back = tmp_path / "audit_back_1_8_9.zip"
+    res_dn = convert_pack(out_26_4, out_back, ConversionOptions(from_version="auto", to_version="1.8.9"))
+    assert res_dn.success, res_dn.error
+    assert inspect_pack(out_back).detected_version == "1.8.9"
+    with zipfile.ZipFile(out_back, "r") as zf:
+        names = set(zf.namelist())
+        assert not any("celestial/" in n for n in names)
+        assert "assets/minecraft/textures/gui/slider.png" not in names
+        shield_m = json.loads(zf.read("assets/minecraft/models/item/shield.json").decode("utf-8"))
+        assert shield_m["overrides"][0]["predicate"].get("blocking") == 1
+
+    # Invalid target version returns clean ConversionResult(success=False) instead of crashing
+    bad_res = convert_pack(src_dir, tmp_path / "bad.zip", ConversionOptions(from_version="1.8.9", to_version="99.99"))
+    assert bad_res.success is False and bad_res.error
+
+    # Same-path install-to-game must NEVER delete the source pack
+    client = TestClient(app)
+    r_same = client.post(
+        "/api/install-to-game",
+        json={"pack_path": str(out_26_4), "minecraft_resourcepacks_dir": str(out_26_4.parent)},
+    )
+    assert r_same.status_code == 200 and r_same.json()["ok"] is True
+    assert out_26_4.is_file()
