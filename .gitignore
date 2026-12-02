@@ -1,0 +1,29 @@
+# Python / Virtualenv / Caches
+.venv/
+.cache/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build & Portable Distribution Outputs (upload portable zip to GitHub Releases instead)
+dist/
+build/
+*.spec
+output/
+
+# Promo Video Assets, Renders & Test Packs
+prom/
+
+# Local Reference Materials & Machine-Specific Shortcuts
+材质包全版本转换/
+PackSwitch.lnk
+
+# Design Draft Icons (unused at runtime; only app.ico / app_icon.png / web icons are needed)
+app/assets/icons/
+
+# OS & Editor Noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

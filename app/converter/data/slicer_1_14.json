@@ -1,0 +1,1915 @@
+[
+  {
+    "input": "assets/minecraft/textures/painting/paintings_kristoffer_zetterstrand.png",
+    "delete_source": true,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/painting/back.png",
+        "box": [
+          240,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/kebab.png",
+        "box": [
+          0,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/aztec.png",
+        "box": [
+          16,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/alban.png",
+        "box": [
+          32,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/aztec2.png",
+        "box": [
+          48,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/bomb.png",
+        "box": [
+          64,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/plant.png",
+        "box": [
+          80,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/wasteland.png",
+        "box": [
+          96,
+          0,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/pool.png",
+        "box": [
+          0,
+          32,
+          32,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/courbet.png",
+        "box": [
+          32,
+          32,
+          32,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/sea.png",
+        "box": [
+          64,
+          32,
+          32,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/sunset.png",
+        "box": [
+          96,
+          32,
+          32,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/creebet.png",
+        "box": [
+          128,
+          32,
+          32,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/wanderer.png",
+        "box": [
+          0,
+          64,
+          16,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/graham.png",
+        "box": [
+          16,
+          64,
+          16,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/match.png",
+        "box": [
+          0,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/bust.png",
+        "box": [
+          32,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/stage.png",
+        "box": [
+          64,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/void.png",
+        "box": [
+          96,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/skull_and_roses.png",
+        "box": [
+          128,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/wither.png",
+        "box": [
+          160,
+          128,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/fighters.png",
+        "box": [
+          0,
+          96,
+          64,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/pointer.png",
+        "box": [
+          0,
+          192,
+          64,
+          64,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/pigscene.png",
+        "box": [
+          64,
+          192,
+          64,
+          64,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/burning_skull.png",
+        "box": [
+          128,
+          192,
+          64,
+          64,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/skeleton.png",
+        "box": [
+          192,
+          64,
+          64,
+          48,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/painting/donkey_kong.png",
+        "box": [
+          192,
+          112,
+          64,
+          48,
+          256,
+          256
+        ]
+      }
+    ]
+  },
+  {
+    "input": "assets/minecraft/textures/gui/container/inventory.png",
+    "delete_source": false,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/mob_effect/speed.png",
+        "box": [
+          0,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/slowness.png",
+        "box": [
+          18,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/haste.png",
+        "box": [
+          36,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/mining_fatigue.png",
+        "box": [
+          54,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/strength.png",
+        "box": [
+          72,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/jump_boost.png",
+        "box": [
+          36,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/nausea.png",
+        "box": [
+          54,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/regeneration.png",
+        "box": [
+          126,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/resistance.png",
+        "box": [
+          108,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/fire_resistance.png",
+        "box": [
+          126,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/water_breathing.png",
+        "box": [
+          0,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/invisibility.png",
+        "box": [
+          0,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/blindness.png",
+        "box": [
+          90,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/night_vision.png",
+        "box": [
+          72,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/hunger.png",
+        "box": [
+          18,
+          216,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/weakness.png",
+        "box": [
+          90,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/poison.png",
+        "box": [
+          108,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/wither.png",
+        "box": [
+          18,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/health_boost.png",
+        "box": [
+          126,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/absorption.png",
+        "box": [
+          36,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/glowing.png",
+        "box": [
+          72,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/levitation.png",
+        "box": [
+          54,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/luck.png",
+        "box": [
+          90,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/unluck.png",
+        "box": [
+          108,
+          234,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/slow_falling.png",
+        "box": [
+          144,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/conduit_power.png",
+        "box": [
+          162,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/mob_effect/dolphins_grace.png",
+        "box": [
+          180,
+          198,
+          18,
+          18,
+          256,
+          256
+        ]
+      }
+    ]
+  },
+  {
+    "input": "assets/minecraft/textures/particle/particles.png",
+    "delete_source": true,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/particle/generic_0.png",
+        "box": [
+          0,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_1.png",
+        "box": [
+          8,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_2.png",
+        "box": [
+          16,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_3.png",
+        "box": [
+          24,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_4.png",
+        "box": [
+          32,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_5.png",
+        "box": [
+          40,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_6.png",
+        "box": [
+          48,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/generic_7.png",
+        "box": [
+          56,
+          0,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/splash_0.png",
+        "box": [
+          24,
+          8,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/splash_1.png",
+        "box": [
+          32,
+          8,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/splash_2.png",
+        "box": [
+          40,
+          8,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/splash_3.png",
+        "box": [
+          48,
+          8,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_a.png",
+        "box": [
+          8,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_b.png",
+        "box": [
+          16,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_c.png",
+        "box": [
+          24,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_d.png",
+        "box": [
+          32,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_e.png",
+        "box": [
+          40,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_f.png",
+        "box": [
+          48,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_g.png",
+        "box": [
+          56,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_h.png",
+        "box": [
+          64,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_i.png",
+        "box": [
+          72,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_j.png",
+        "box": [
+          80,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_k.png",
+        "box": [
+          88,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_l.png",
+        "box": [
+          96,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_m.png",
+        "box": [
+          104,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_n.png",
+        "box": [
+          112,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_o.png",
+        "box": [
+          120,
+          112,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_p.png",
+        "box": [
+          0,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_q.png",
+        "box": [
+          8,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_r.png",
+        "box": [
+          16,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_s.png",
+        "box": [
+          24,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_t.png",
+        "box": [
+          32,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_u.png",
+        "box": [
+          40,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_v.png",
+        "box": [
+          48,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_w.png",
+        "box": [
+          56,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_x.png",
+        "box": [
+          64,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_y.png",
+        "box": [
+          72,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sga_z.png",
+        "box": [
+          80,
+          120,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_0.png",
+        "box": [
+          0,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_1.png",
+        "box": [
+          8,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_2.png",
+        "box": [
+          16,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_3.png",
+        "box": [
+          24,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_4.png",
+        "box": [
+          32,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_5.png",
+        "box": [
+          40,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_6.png",
+        "box": [
+          48,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/effect_7.png",
+        "box": [
+          56,
+          64,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_0.png",
+        "box": [
+          0,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_1.png",
+        "box": [
+          8,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_2.png",
+        "box": [
+          16,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_3.png",
+        "box": [
+          24,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_4.png",
+        "box": [
+          32,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_5.png",
+        "box": [
+          40,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_6.png",
+        "box": [
+          48,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glitter_7.png",
+        "box": [
+          56,
+          88,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_0.png",
+        "box": [
+          0,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_1.png",
+        "box": [
+          8,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_2.png",
+        "box": [
+          16,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_3.png",
+        "box": [
+          24,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_4.png",
+        "box": [
+          32,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_5.png",
+        "box": [
+          40,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_6.png",
+        "box": [
+          48,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spark_7.png",
+        "box": [
+          56,
+          80,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_0.png",
+        "box": [
+          0,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_1.png",
+        "box": [
+          8,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_2.png",
+        "box": [
+          16,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_3.png",
+        "box": [
+          24,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_4.png",
+        "box": [
+          32,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_5.png",
+        "box": [
+          40,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_6.png",
+        "box": [
+          48,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/spell_7.png",
+        "box": [
+          56,
+          72,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/nautilus.png",
+        "box": [
+          0,
+          104,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/note.png",
+        "box": [
+          0,
+          32,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/angry.png",
+        "box": [
+          8,
+          40,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble.png",
+        "box": [
+          0,
+          16,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/damage.png",
+        "box": [
+          24,
+          32,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/flame.png",
+        "box": [
+          0,
+          24,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/lava.png",
+        "box": [
+          8,
+          24,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/heart.png",
+        "box": [
+          0,
+          40,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/glint.png",
+        "box": [
+          16,
+          40,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/enchanted_hit.png",
+        "box": [
+          16,
+          32,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/critical_hit.png",
+        "box": [
+          8,
+          32,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/drip_hang.png",
+        "box": [
+          0,
+          56,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/drip_fall.png",
+        "box": [
+          8,
+          56,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/drip_land.png",
+        "box": [
+          16,
+          56,
+          8,
+          8,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/flash.png",
+        "box": [
+          32,
+          16,
+          32,
+          32,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble_pop_0.png",
+        "box": [
+          0,
+          131,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble_pop_1.png",
+        "box": [
+          16,
+          131,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble_pop_2.png",
+        "box": [
+          32,
+          131,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble_pop_3.png",
+        "box": [
+          48,
+          131,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/bubble_pop_4.png",
+        "box": [
+          64,
+          131,
+          16,
+          16,
+          256,
+          256
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/entity/fishing_hook.png",
+        "box": [
+          8,
+          16,
+          8,
+          8,
+          256,
+          256
+        ]
+      }
+    ]
+  },
+  {
+    "input": "assets/minecraft/textures/entity/explosion.png",
+    "delete_source": true,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/particle/explosion_0.png",
+        "box": [
+          0,
+          0,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_1.png",
+        "box": [
+          32,
+          0,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_2.png",
+        "box": [
+          64,
+          0,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_3.png",
+        "box": [
+          96,
+          0,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_4.png",
+        "box": [
+          0,
+          32,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_5.png",
+        "box": [
+          32,
+          32,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_6.png",
+        "box": [
+          64,
+          32,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_7.png",
+        "box": [
+          96,
+          32,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_8.png",
+        "box": [
+          0,
+          64,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_9.png",
+        "box": [
+          32,
+          64,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_10.png",
+        "box": [
+          64,
+          64,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_11.png",
+        "box": [
+          96,
+          64,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_12.png",
+        "box": [
+          0,
+          96,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_13.png",
+        "box": [
+          32,
+          96,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_14.png",
+        "box": [
+          64,
+          96,
+          32,
+          32,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/explosion_15.png",
+        "box": [
+          96,
+          96,
+          32,
+          32,
+          128,
+          128
+        ]
+      }
+    ]
+  },
+  {
+    "input": "assets/minecraft/textures/entity/sweep.png",
+    "delete_source": true,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/particle/sweep_0.png",
+        "box": [
+          0,
+          0,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_1.png",
+        "box": [
+          32,
+          0,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_2.png",
+        "box": [
+          64,
+          0,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_3.png",
+        "box": [
+          96,
+          0,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_4.png",
+        "box": [
+          0,
+          16,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_5.png",
+        "box": [
+          32,
+          16,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_6.png",
+        "box": [
+          64,
+          16,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/particle/sweep_7.png",
+        "box": [
+          96,
+          16,
+          32,
+          16,
+          128,
+          32
+        ],
+        "ops": [
+          "square"
+        ]
+      }
+    ]
+  }
+]

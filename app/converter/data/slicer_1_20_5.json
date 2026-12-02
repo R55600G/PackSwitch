@@ -1,0 +1,382 @@
+[
+  {
+    "input": "assets/minecraft/textures/map/map_icons.png",
+    "delete_source": true,
+    "outputs": [
+      {
+        "output": "assets/minecraft/textures/map/decorations/player.png",
+        "box": [
+          0,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/frame.png",
+        "box": [
+          8,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/red_marker.png",
+        "box": [
+          16,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/blue_marker.png",
+        "box": [
+          24,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/target_x.png",
+        "box": [
+          32,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/target_point.png",
+        "box": [
+          40,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/player_off_map.png",
+        "box": [
+          48,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/player_off_limits.png",
+        "box": [
+          56,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/woodland_mansion.png",
+        "box": [
+          64,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/ocean_monument.png",
+        "box": [
+          72,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/white_banner.png",
+        "box": [
+          80,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/orange_banner.png",
+        "box": [
+          88,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/magenta_banner.png",
+        "box": [
+          96,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/light_blue_banner.png",
+        "box": [
+          104,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/yellow_banner.png",
+        "box": [
+          112,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/lime_banner.png",
+        "box": [
+          120,
+          0,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/pink_banner.png",
+        "box": [
+          0,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/gray_banner.png",
+        "box": [
+          8,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/light_gray_banner.png",
+        "box": [
+          16,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/cyan_banner.png",
+        "box": [
+          24,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/purple_banner.png",
+        "box": [
+          32,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/blue_banner.png",
+        "box": [
+          40,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/brown_banner.png",
+        "box": [
+          48,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/green_banner.png",
+        "box": [
+          56,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/red_banner.png",
+        "box": [
+          64,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/black_banner.png",
+        "box": [
+          72,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/red_x.png",
+        "box": [
+          80,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/desert_village.png",
+        "box": [
+          88,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/plains_village.png",
+        "box": [
+          96,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/savanna_village.png",
+        "box": [
+          104,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/snowy_village.png",
+        "box": [
+          112,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/taiga_village.png",
+        "box": [
+          120,
+          8,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/jungle_temple.png",
+        "box": [
+          0,
+          16,
+          8,
+          8,
+          128,
+          128
+        ]
+      },
+      {
+        "output": "assets/minecraft/textures/map/decorations/swamp_hut.png",
+        "box": [
+          8,
+          16,
+          8,
+          8,
+          128,
+          128
+        ]
+      }
+    ]
+  }
+]

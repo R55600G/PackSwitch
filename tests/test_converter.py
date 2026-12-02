@@ -1,0 +1,461 @@
+"""Comprehensive end-to-end tests for PackSwitch (Minecraft 1.7.2 <-> 26.4)."""
+
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.env_isolation import CACHE_ROOT, PROJECT_ROOT, TMP_DIR
+from app.converter.detector import inspect_pack
+from app.converter.pipeline import ConversionOptions, convert_pack
+from app.converter.versions import get_all_versions, resolve_version
+from app.server import app
+
+
+def _png_bytes(w: int, h: int, color: tuple[int, int, int, int] = (200, 80, 60, 255)) -> bytes:
+    img = Image.new("RGBA", (w, h), color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _create_mega_legacy_1_8_zip(zip_path: Path) -> Path:
+    """Create a rich, realistic, edge-case-packed 1.8.9 resource pack zip (nested root, BOM/comments, HD icons, shaders, CIT)."""
+    prefix = "WrapperFolder/MyLegacyPvP/"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        # Malformed pack.mcmeta with BOM + comment + trailing comma!
+        mcmeta_bad = "\ufeff{\n  // legacy pvp pack\n  \"pack\": {\n    \"pack_format\": 1,\n    \"description\": \"§bLegacy §l1.8.9 Pack\",\n  },\n}\n"
+        zf.writestr(prefix + "pack.mcmeta", mcmeta_bad.encode("utf-8"))
+        zf.writestr(prefix + "pack.png", _png_bytes(64, 64, (40, 140, 255, 255)))
+        zf.writestr("__MACOSX/._pack.mcmeta", b"junk")
+
+        # 1.8 blocks (including cyclic grass + water + brick + door + stone_slab_top)
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/grass_top.png", _png_bytes(16, 16, (90, 180, 60, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/tallgrass.png", _png_bytes(16, 16, (80, 170, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/brick.png", _png_bytes(16, 16, (180, 70, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/stone_slab_top.png", _png_bytes(16, 16, (160, 160, 160, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/door_wood_lower.png", _png_bytes(16, 16, (140, 95, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/blocks/water_still.png", _png_bytes(16, 512, (30, 80, 240, 200)))
+        # Invalid frametime=0 animation mcmeta
+        zf.writestr(
+            prefix + "assets/minecraft/textures/blocks/water_still.png.mcmeta",
+            '{"animation": {"frametime": 0, /* broken */}}',
+        )
+
+        # 1.8 items (including dye split, golden apple, compass 32-frame strip)
+        zf.writestr(prefix + "assets/minecraft/textures/items/apple_golden.png", _png_bytes(16, 16, (255, 215, 0, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/items/bow_standby.png", _png_bytes(16, 16, (130, 80, 40, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/items/dye_powder_black.png", _png_bytes(16, 16, (20, 20, 20, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/items/compass.png", _png_bytes(16, 512, (200, 200, 200, 255)))
+
+        # HD 512x512 icons.png with opaque hearts + crosshair, but EMPTY frozen heart slot (178..196)
+        icons = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        # Draw crosshair at (0..30, 0..30) and full heart at (104..122, 0..18)
+        icons.paste(Image.new("RGBA", (30, 30), (255, 255, 255, 255)), (0, 0))
+        icons.paste(Image.new("RGBA", (18, 18), (220, 30, 30, 255)), (104, 0))
+        buf = io.BytesIO()
+        icons.save(buf, format="PNG")
+        zf.writestr(prefix + "assets/minecraft/textures/gui/icons.png", buf.getvalue())
+
+        # 1.8 widgets.png (opaque hotbar & buttons, empty offhand area)
+        widgets = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        widgets.paste(Image.new("RGBA", (182, 22), (60, 60, 70, 230)), (0, 0))
+        widgets.paste(Image.new("RGBA", (200, 60), (110, 110, 120, 255)), (0, 46))
+        buf = io.BytesIO()
+        widgets.save(buf, format="PNG")
+        zf.writestr(prefix + "assets/minecraft/textures/gui/widgets.png", buf.getvalue())
+
+        zf.writestr(prefix + "assets/minecraft/textures/gui/container/inventory.png", _png_bytes(256, 256, (198, 198, 198, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/gui/title/minecraft.png", _png_bytes(256, 256, (210, 210, 210, 255)))
+
+        # Particles, Paintings, Map Icons
+        zf.writestr(prefix + "assets/minecraft/textures/particle/particles.png", _png_bytes(256, 256, (255, 255, 255, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/painting/paintings_kristoffer_zetterstrand.png", _png_bytes(256, 256, (180, 140, 100, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/map/map_icons.png", _png_bytes(32, 32, (255, 255, 255, 255)))
+
+        # Chests, Beds, Signs, Entities, Armor, Glint, Celestials, Trims
+        zf.writestr(prefix + "assets/minecraft/textures/entity/chest/normal.png", _png_bytes(64, 64, (165, 115, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/chest/normal_double.png", _png_bytes(128, 64, (165, 115, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/bed/red.png", _png_bytes(64, 64, (200, 40, 40, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/signs/oak.png", _png_bytes(64, 32, (160, 120, 70, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/signs/hanging/oak.png", _png_bytes(64, 32, (150, 110, 60, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/cat/black.png", _png_bytes(64, 32, (25, 25, 25, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/cow/cow.png", _png_bytes(64, 32, (100, 70, 50, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/rabbit/white.png", _png_bytes(64, 32, (245, 245, 245, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/elytra.png", _png_bytes(64, 32, (130, 130, 140, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/entity/trident.png", _png_bytes(32, 32, (80, 190, 180, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/models/armor/diamond_layer_1.png", _png_bytes(64, 32, (70, 220, 220, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/models/armor/diamond_layer_2.png", _png_bytes(64, 32, (70, 210, 210, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/models/armor/leather_layer_1_overlay.png", _png_bytes(64, 32, (255, 255, 255, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/misc/enchanted_item_glint.png", _png_bytes(64, 64, (190, 190, 190, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/environment/sun.png", _png_bytes(32, 32, (255, 240, 160, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/environment/moon_phases.png", _png_bytes(128, 64, (235, 235, 255, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/trims/color_palettes/diamond.png", _png_bytes(8, 1, (80, 230, 230, 255)))
+        zf.writestr(prefix + "assets/minecraft/textures/trims/color_palettes/trim_palette.png", _png_bytes(8, 1, (180, 180, 180, 255)))
+
+        # Models + Overrides + 1.8 Display + Blockstate
+        bow_model = {
+            "parent": "item/generated",
+            "textures": {"layer0": "items/bow_standby"},
+            "display": {
+                "firstperson": {"rotation": [0, -90, 25], "translation": [0, 4, 2], "scale": [1.7, 1.7, 1.7]},
+            },
+            "overrides": [
+                {"predicate": {"pulling": 1}, "model": "item/bow_pulling_0"},
+                {"predicate": {"pulling": 1, "pull": 0.65}, "model": "item/bow_pulling_1"},
+                {"predicate": {"pulling": 1, "pull": 0.9}, "model": "item/bow_pulling_2"},
+            ],
+        }
+        zf.writestr(prefix + "assets/minecraft/models/item/bow.json", json.dumps(bow_model))
+
+        paper_model = {
+            "parent": "item/generated",
+            "textures": {"layer0": "items/paper"},
+            "overrides": [
+                {"predicate": {"custom_model_data": 1001}, "model": "item/custom_katana"},
+                {"predicate": {"custom_model_data": 1002}, "model": "item/custom_wand"},
+            ],
+        }
+        zf.writestr(prefix + "assets/minecraft/models/item/paper.json", json.dumps(paper_model))
+        zf.writestr(prefix + "assets/minecraft/blockstates/brick.json", json.dumps({"variants": {"normal": {"model": "brick"}}}))
+
+        # Lang files (1.8 uppercase country code)
+        zf.writestr(prefix + "assets/minecraft/lang/en_US.lang", "tile.stone.name=Custom Stone\nitem.appleGold.name=Gapple\n")
+        zf.writestr(prefix + "assets/minecraft/lang/zh_CN.lang", "tile.stone.name=自定义石头\n")
+
+        # MCPatcher CIT + legacy core shader
+        zf.writestr(
+            prefix + "assets/minecraft/mcpatcher/cit/sword.properties",
+            "type=item\nmatchItems=276\ntexture=textures/items/gold_sword.png\n",
+        )
+        zf.writestr(prefix + "assets/minecraft/shaders/core/rendertype_gui.vsh", "#version 150\nvoid main(){}\n")
+
+    return zip_path
+
+
+def test_isolation_stays_inside_project():
+    assert str(Path(tempfile.gettempdir()).resolve()).startswith(str(PROJECT_ROOT.resolve()))
+    assert TMP_DIR.is_dir()
+    assert CACHE_ROOT.is_dir()
+
+
+def test_version_registry_complete_1_7_to_26_4():
+    versions = get_all_versions()
+    ids = {v.id for v in versions}
+    for must_have in ("1.7.2", "1.7.10", "1.8.9", "1.12.2", "1.14.4", "1.16.5", "1.19.4", "1.20.1", "1.20.2", "1.21.1", "1.21.4", "1.21.5", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3", "26.4-pre-2"):
+        assert must_have in ids
+    assert resolve_version("latest").id == "26.3"
+    assert resolve_version("1.7").id == "1.7.10"
+    assert resolve_version("26.1").id == "26.1.2"
+    assert resolve_version("26.3").uses_min_max_format is True
+    assert resolve_version("26.3").pack_format == 97
+    assert resolve_version("26.3").minor == 1
+
+
+def test_full_upgrade_1_8_9_to_26_3_and_downgrade_back(tmp_path: Path):
+    src_zip = _create_mega_legacy_1_8_zip(tmp_path / "legacy_1_8_9.zip")
+
+    # 1. Smart Auto-Detection
+    info = inspect_pack(src_zip)
+    assert info.detected_version == "1.8.9"
+    assert info.is_nested_root is True
+    assert info.has_mcpatcher is True
+    assert info.has_shaders is True
+    assert info.icon_data_url is not None and info.icon_data_url.startswith("data:image/png;base64,")
+
+    # 2. Full Upgrade: 1.8.9 -> 26.3
+    out_26_3 = tmp_path / "converted_26_3.zip"
+    res = convert_pack(src_zip, out_26_3, ConversionOptions(from_version="auto", to_version="26.3"))
+    assert res.success, res.error
+    assert res.direction == "upgrade"
+    assert res.validation is not None
+    assert res.validation["status"] == "ready", res.validation
+
+    with zipfile.ZipFile(out_26_3, "r") as zf:
+        names = set(zf.namelist())
+        # Root unwrapped cleanly
+        assert "pack.mcmeta" in names
+        assert not any(n.startswith("WrapperFolder/") for n in names)
+
+        # 26.3 pack.mcmeta schema
+        mcmeta = json.loads(zf.read("pack.mcmeta").decode("utf-8"))
+        assert mcmeta["pack"]["min_format"] == [97, 1]
+        assert mcmeta["pack"]["max_format"] == 97
+        assert "pack_format" not in mcmeta["pack"]
+
+        # 1.13 + 1.14 renames & dye split
+        assert "assets/minecraft/textures/block/bricks.png" in names
+        assert "assets/minecraft/textures/block/smooth_stone.png" in names
+        assert "assets/minecraft/textures/block/oak_door_bottom.png" in names
+        assert "assets/minecraft/textures/item/golden_apple.png" in names
+        assert "assets/minecraft/textures/item/ink_sac.png" in names
+        assert "assets/minecraft/textures/item/black_dye.png" in names
+        assert "assets/minecraft/textures/item/compass_00.png" in names
+        assert "assets/minecraft/textures/item/compass_31.png" in names
+
+        # 1.13 animation frametime=0 repaired to >=1
+        wmeta = json.loads(zf.read("assets/minecraft/textures/block/water_still.png.mcmeta").decode("utf-8"))
+        assert wmeta["animation"]["frametime"] == 1
+
+        # 1.14 particles & paintings
+        assert "assets/minecraft/textures/particle/generic_0.png" in names
+        assert "assets/minecraft/textures/painting/kebab.png" in names
+
+        # 1.15 chests split & flipped
+        assert "assets/minecraft/textures/entity/chest/normal_left.png" in names
+        assert "assets/minecraft/textures/entity/chest/normal_right.png" in names
+        assert "assets/minecraft/textures/entity/chest/normal_double.png" not in names
+
+        # 1.20.2 official GUI slicer + nine-slice + skip empty frozen heart!
+        assert "assets/minecraft/textures/gui/sprites/hud/crosshair.png" in names
+        assert "assets/minecraft/textures/gui/sprites/hud/heart/full.png" in names
+        assert "assets/minecraft/textures/gui/sprites/hud/heart/frozen_full.png" not in names  # smart empty skip!
+        assert "assets/minecraft/textures/gui/sprites/hud/hotbar.png" in names
+        assert "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png" in names
+        assert "assets/minecraft/textures/gui/sprites/widget/button.png" in names
+        assert "assets/minecraft/textures/gui/sprites/widget/button.png.mcmeta" in names
+
+        # 1.20.5 map decorations
+        assert "assets/minecraft/textures/map/decorations/player.png" in names
+
+        # 1.21.2 equipment & 1.21.5 glint
+        assert "assets/minecraft/textures/entity/equipment/humanoid/diamond.png" in names
+        assert "assets/minecraft/textures/entity/equipment/humanoid_leggings/diamond.png" in names
+        assert "assets/minecraft/textures/entity/equipment/humanoid/leather_overlay.png" in names
+        assert "assets/minecraft/textures/entity/equipment/wings/elytra.png" in names
+        assert "assets/minecraft/textures/misc/enchanted_glint_item.png" in names
+        assert "assets/minecraft/textures/misc/enchanted_glint_armor.png" in names
+
+        # 1.21.4 item definitions (bow + paper custom_model_data) & overrides removed
+        assert "assets/minecraft/items/bow.json" in names
+        assert "assets/minecraft/items/paper.json" in names
+        bow_def = json.loads(zf.read("assets/minecraft/items/bow.json").decode("utf-8"))
+        assert bow_def["model"]["type"] == "minecraft:condition"
+        assert bow_def["model"]["property"] == "minecraft:using_item"
+        paper_def = json.loads(zf.read("assets/minecraft/items/paper.json").decode("utf-8"))
+        assert paper_def["model"]["property"] == "minecraft:custom_model_data"
+        assert len(paper_def["model"]["entries"]) == 2
+        bow_m = json.loads(zf.read("assets/minecraft/models/item/bow.json").decode("utf-8"))
+        assert "overrides" not in bow_m
+        assert "firstperson_righthand" in bow_m["display"]
+
+        # 1.21.11 celestials
+        assert "assets/minecraft/textures/environment/celestial/sun.png" in names
+        assert "assets/minecraft/textures/environment/celestial/moon/full_moon.png" in names
+
+        # 26.1 entity moves
+        assert "assets/minecraft/textures/entity/cat/cat_black.png" in names
+        assert "assets/minecraft/textures/entity/cow/cow_temperate.png" in names
+        assert "assets/minecraft/textures/entity/rabbit/rabbit_white.png" in names
+        assert "assets/minecraft/textures/entity/trident/trident.png" in names
+
+        # 26.2 bed & sign multipart block slicing
+        assert "assets/minecraft/textures/block/red_bed_head_up.png" in names
+        assert "assets/minecraft/textures/block/red_bed_foot_south.png" in names
+        assert "assets/minecraft/textures/block/bed_down.png" in names
+        assert "assets/minecraft/textures/block/oak_sign.png" in names
+        assert "assets/minecraft/textures/block/oak_hanging_sign.png" in names
+        assert "assets/minecraft/textures/gui/signs/oak.png" in names
+
+        # 26.3 trim palettes
+        assert "assets/minecraft/textures/palettes/trim/diamond.png" in names
+        assert "assets/minecraft/textures/palettes/trim_base.png" in names
+
+        # Lang & OptiFine & Shader safety
+        assert "assets/minecraft/lang/en_us.json" in names
+        assert "assets/minecraft/lang/zh_cn.json" in names
+        assert "assets/minecraft/optifine/cit/sword.properties" in names
+        cit_txt = zf.read("assets/minecraft/optifine/cit/sword.properties").decode("utf-8")
+        assert "minecraft:diamond_sword" in cit_txt
+        assert "textures/item/golden_sword.png" in cit_txt
+        assert not any("/shaders/" in n for n in names)
+
+    # 3. Full Downgrade back to 1.8.9!
+    out_back_1_8 = tmp_path / "downgraded_1_8_9.zip"
+    res_down = convert_pack(out_26_3, out_back_1_8, ConversionOptions(from_version="auto", to_version="1.8.9"))
+    assert res_down.success, res_down.error
+    assert res_down.from_version == "26.3"
+    assert res_down.direction == "downgrade"
+    assert res_down.validation["status"] == "ready", res_down.validation
+
+    with zipfile.ZipFile(out_back_1_8, "r") as zf:
+        names = set(zf.namelist())
+        mcmeta = json.loads(zf.read("pack.mcmeta").decode("utf-8"))
+        assert mcmeta["pack"]["pack_format"] == 1
+        assert "min_format" not in mcmeta["pack"]
+        assert "assets/minecraft/textures/blocks/brick.png" in names
+        assert "assets/minecraft/textures/items/apple_golden.png" in names
+        assert "assets/minecraft/textures/items/compass.png" in names
+        assert "assets/minecraft/textures/entity/chest/normal_double.png" in names
+        assert "assets/minecraft/textures/models/armor/diamond_layer_1.png" in names
+        assert "assets/minecraft/textures/gui/icons.png" in names
+        assert "assets/minecraft/textures/gui/widgets.png" in names
+        assert "assets/minecraft/textures/entity/bed/red.png" in names
+        assert "assets/minecraft/textures/entity/signs/oak.png" in names
+        assert "assets/minecraft/textures/environment/moon_phases.png" in names
+        assert "assets/minecraft/lang/en_US.lang" in names
+        assert "assets/minecraft/mcpatcher/cit/sword.properties" in names
+        # Restored overrides on paper.json
+        pm = json.loads(zf.read("assets/minecraft/models/item/paper.json").decode("utf-8"))
+        assert len(pm.get("overrides", [])) == 2
+
+    # 4. Downgrade to 1.7.10 (strips assets/minecraft/models/ and blockstates/, keeps textures/models/armor/)
+    out_1_7 = tmp_path / "downgraded_1_7_10.zip"
+    res_1_7 = convert_pack(out_26_3, out_1_7, ConversionOptions(from_version="26.3", to_version="1.7.10"))
+    assert res_1_7.success, res_1_7.error
+    with zipfile.ZipFile(out_1_7, "r") as zf:
+        names = set(zf.namelist())
+        assert not any(n.startswith("assets/minecraft/models/") for n in names)
+        assert not any(n.startswith("assets/minecraft/blockstates/") for n in names)
+        assert "assets/minecraft/textures/models/armor/diamond_layer_1.png" in names
+        assert "assets/minecraft/textures/blocks/brick.png" in names
+
+
+def test_edge_cases_gbk_missing_mcmeta_odd_png_modes(tmp_path: Path):
+    """Packs with GBK zip filenames, missing pack.mcmeta, palette/grayscale/non-POT PNGs should convert cleanly."""
+    zip_path = tmp_path / "weird_pack.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        # Simulate Windows GBK zip filename (no UTF-8 flag!)
+        info = zipfile.ZipInfo()
+        info.filename = "超清材质包/assets/minecraft/textures/blocks/Stone (HD).png".encode("gb18030").decode("cp437")
+        info.flag_bits = 0
+        # Indexed Palette PNG with odd non-power-of-two size 48x48
+        im_p = Image.new("P", (48, 48), color=5)
+        buf = io.BytesIO()
+        im_p.save(buf, format="PNG")
+        zf.writestr(info, buf.getvalue())
+
+        # Non-power-of-two 300x300 grayscale icons.png
+        im_l = Image.new("L", (300, 300), color=180)
+        buf2 = io.BytesIO()
+        im_l.save(buf2, format="PNG")
+        info2 = zipfile.ZipInfo()
+        info2.filename = "超清材质包/assets/minecraft/textures/gui/icons.png".encode("gb18030").decode("cp437")
+        info2.flag_bits = 0
+        zf.writestr(info2, buf2.getvalue())
+
+    insp = inspect_pack(zip_path)
+    assert insp.has_pack_mcmeta is False
+    assert insp.is_nested_root is True
+
+    out_dir = tmp_path / "out_folder"
+    res = convert_pack(
+        zip_path,
+        out_dir,
+        ConversionOptions(from_version="1.12.2", to_version="26.3", output_as_folder=True),
+    )
+    assert res.success, res.error
+    assert res.validation["status"] == "ready", res.validation
+    assert (out_dir / "pack.mcmeta").is_file()
+    assert (out_dir / "assets/minecraft/textures/block/stone_hd.png").is_file()
+    assert (out_dir / "assets/minecraft/textures/gui/sprites/hud/crosshair.png").is_file()
+
+
+def test_1_21_4_all_item_definitions_and_26_4_moves(tmp_path: Path):
+    """Verify crossbow, fishing_rod, shield, elytra, damage overrides -> 1.21.4+ items/*.json, plus 1.21.9 & 26.4."""
+    pack_dir = tmp_path / "pack_1_20_1"
+    models_item = pack_dir / "assets/minecraft/models/item"
+    models_item.mkdir(parents=True)
+    (pack_dir / "pack.mcmeta").write_text(json.dumps({"pack": {"pack_format": 15, "description": "1.20.1"}}), encoding="utf-8")
+
+    # Crossbow, fishing_rod, shield, elytra, iron_sword (damage)
+    (models_item / "crossbow.json").write_text(json.dumps({
+        "parent": "item/generated",
+        "textures": {"layer0": "item/crossbow_standby"},
+        "overrides": [
+            {"predicate": {"pulling": 1}, "model": "item/crossbow_pulling_0"},
+            {"predicate": {"pulling": 1, "pull": 0.58}, "model": "item/crossbow_pulling_1"},
+            {"predicate": {"charged": 1}, "model": "item/crossbow_arrow"},
+            {"predicate": {"charged": 1, "firework": 1}, "model": "item/crossbow_firework"},
+        ],
+    }), encoding="utf-8")
+    (models_item / "fishing_rod.json").write_text(json.dumps({
+        "parent": "item/handheld_rod",
+        "overrides": [{"predicate": {"cast": 1}, "model": "item/fishing_rod_cast"}],
+    }), encoding="utf-8")
+    (models_item / "elytra.json").write_text(json.dumps({
+        "parent": "item/generated",
+        "overrides": [{"predicate": {"broken": 1}, "model": "item/broken_elytra"}],
+    }), encoding="utf-8")
+    (models_item / "iron_sword.json").write_text(json.dumps({
+        "parent": "item/handheld",
+        "overrides": [{"predicate": {"damage": 0.5}, "model": "item/iron_sword_worn"}],
+    }), encoding="utf-8")
+
+    # 1.21.6 chain texture + 26.3 friends/button sprite
+    chain_p = pack_dir / "assets/minecraft/textures/block/chain.png"
+    chain_p.parent.mkdir(parents=True, exist_ok=True)
+    chain_p.write_bytes(_png_bytes(16, 16))
+    btn_p = pack_dir / "assets/minecraft/textures/gui/sprites/friends/button.png"
+    btn_p.parent.mkdir(parents=True, exist_ok=True)
+    btn_p.write_bytes(_png_bytes(20, 20))
+
+    out_26_4 = tmp_path / "out_26_4.zip"
+    res = convert_pack(pack_dir, out_26_4, ConversionOptions(from_version="1.20.1", to_version="26.4"))
+    assert res.success, res.error
+    assert res.validation["status"] == "ready", res.validation
+
+    with zipfile.ZipFile(out_26_4, "r") as zf:
+        names = set(zf.namelist())
+        mcmeta = json.loads(zf.read("pack.mcmeta").decode("utf-8"))
+        assert mcmeta["pack"]["min_format"] == [104, 0]
+        assert mcmeta["pack"]["max_format"] == 104
+
+        cb = json.loads(zf.read("assets/minecraft/items/crossbow.json").decode("utf-8"))
+        assert cb["model"]["property"] == "minecraft:charge_type"
+        fr = json.loads(zf.read("assets/minecraft/items/fishing_rod.json").decode("utf-8"))
+        assert fr["model"]["property"] == "minecraft:fishing_rod/cast"
+        el = json.loads(zf.read("assets/minecraft/items/elytra.json").decode("utf-8"))
+        assert el["model"]["property"] == "minecraft:broken"
+        sw = json.loads(zf.read("assets/minecraft/items/iron_sword.json").decode("utf-8"))
+        assert sw["model"]["property"] == "minecraft:damage"
+
+        assert "assets/minecraft/textures/block/iron_chain.png" in names
+        assert "assets/minecraft/textures/gui/sprites/friends/tab.png" in names
+
+
+def test_fastapi_endpoints_end_to_end(tmp_path: Path):
+    client = TestClient(app)
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["ok"] is True
+
+    r_vers = client.get("/api/versions")
+    assert r_vers.status_code == 200
+    assert r_vers.json()["latest_release"] == "26.3"
+
+    src_zip = _create_mega_legacy_1_8_zip(tmp_path / "api_test_pack.zip")
+    r_insp = client.post("/api/inspect", json={"path": str(src_zip)})
+    assert r_insp.status_code == 200
+    assert r_insp.json()["detected_version"] == "1.8.9"
+
+    r_conv = client.post(
+        "/api/convert",
+        json={
+            "source_path": str(src_zip),
+            "from_version": "auto",
+            "to_version": "1.21.4",
+            "output_dir": str(tmp_path),
+        },
+    )
+    assert r_conv.status_code == 200
+    job_id = r_conv.json()["job_id"]
+
+    # Wait for background conversion job
+    for _ in range(100):
+        st = client.get(f"/api/jobs/{job_id}").json()
+        if st["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.05)
+
+    assert st["status"] == "completed", st
+    assert st["result"]["success"] is True
+    assert Path(st["result"]["output_path"]).is_file()

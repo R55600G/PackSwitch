@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PackSwitch · Minecraft 材质包全版本转换器</title>
+  <link rel="icon" href="/static/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="/static/icon_mark.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Global Drag-and-Drop Sheet -->
+  <div id="dragOverlay" class="drag-overlay" aria-hidden="true">
+    <div class="drag-overlay-sheet">
+      <div class="drag-overlay-icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 10.5A2.5 2.5 0 0 1 7.5 8h5.2l2.3 2.6h9.5A2.5 2.5 0 0 1 27 13.1v10.4A2.5 2.5 0 0 1 24.5 26h-17A2.5 2.5 0 0 1 5 23.5v-13z"/>
+          <path d="M16 14.5v7M12.8 18.3L16 21.5l3.2-3.2"/>
+        </svg>
+      </div>
+      <div class="drag-overlay-title">松开鼠标导入材质包</div>
+      <div class="drag-overlay-sub">支持 .zip 压缩包或解压后的材质包文件夹</div>
+    </div>
+  </div>
+
+  <!-- Toast Host -->
+  <div id="toastHost" class="toast-host" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <!-- Native macOS Unified Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="/static/icon_mark.png" alt="PackSwitch" class="brand-icon-img" draggable="false" />
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">PackSwitch</span>
+          <span class="brand-sep"></span>
+          <span class="brand-range">1.7 — 26.4</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnAddFiles" class="toolbar-btn" type="button" title="导入材质包 ZIP 文件">
+          <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 4.5v11M4.5 10h11"/>
+          </svg>
+          <span>导入 ZIP</span>
+        </button>
+
+        <button id="btnAddFolder" class="toolbar-btn" type="button" title="导入解压后的材质包文件夹">
+          <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-8z"/>
+            <path d="M10 9.5v4M8 11.5h4"/>
+          </svg>
+          <span>导入文件夹</span>
+        </button>
+
+        <div class="topbar-divider"></div>
+
+        <!-- Default Output Folder Button (with crisp Folder Icon!) -->
+        <button id="btnOpenOutputDir" class="toolbar-btn" type="button" title="打开默认输出目录">
+          <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.75 6.25A1.75 1.75 0 0 1 4.5 4.5h3.15a1.5 1.5 0 0 1 1.12.5l1.13 1.25h5.6a1.75 1.75 0 0 1 1.75 1.75v6.25A1.75 1.75 0 0 1 15.5 16h-11a1.75 1.75 0 0 1-1.75-1.75v-8z"/>
+          </svg>
+          <span>输出目录</span>
+        </button>
+
+        <button id="btnThemeToggle" class="toolbar-icon-btn" type="button" title="切换浅色 / 深色外观">
+          <svg id="icSun" class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+            <circle cx="10" cy="10" r="3.4"/>
+            <path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M15.3 4.7L14 6M6 14l-1.3 1.3"/>
+          </svg>
+          <svg id="icMoon" class="ic hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.4 6.4 0 1 0 7.7 7.7z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split View -->
+    <div class="workspace">
+      <!-- Left macOS Source List Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-title-group">
+            <span class="sidebar-title">材质包列表</span>
+            <span id="queueCount" class="count-pill">0</span>
+          </div>
+          <button id="btnClearQueue" class="link-btn hidden" type="button">清空</button>
+        </div>
+
+        <div id="queueList" class="queue-list">
+          <div id="sidebarEmpty" class="sidebar-empty">
+            <div class="sidebar-empty-icon">
+              <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12a3 3 0 0 1 3-3h6.2l2.6 3H28a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V12z"/>
+              </svg>
+            </div>
+            <div class="sidebar-empty-title">暂无材质包</div>
+            <div class="sidebar-empty-sub">拖拽文件到窗口或点击下方按钮添加</div>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <button id="btnSidebarAdd" class="sidebar-add-btn" type="button">
+            <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M10 4.5v11M4.5 10h11"/>
+            </svg>
+            <span>添加材质包</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Right Detail Canvas -->
+      <main class="stage">
+        <!-- Empty Welcome View -->
+        <section id="heroView" class="hero-view">
+          <div id="heroDropzone" class="hero-surface">
+            <div class="hero-emblem" aria-hidden="true">
+              <img src="/static/icon_mark.png" alt="PackSwitch" class="hero-icon-img" draggable="false" />
+            </div>
+            <h1 class="hero-title">拖入 Minecraft 材质包</h1>
+            <p class="hero-desc">
+              支持 1.7.2 至 26.4 全版本双向转换，自动识别原版与高清包结构、修复异常 JSON 并重构贴图。
+            </p>
+            <div class="hero-cta-row">
+              <button id="heroBtnZip" class="btn-primary btn-lg" type="button">
+                <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                  <path d="M10 4.5v11M4.5 10h11"/>
+                </svg>
+                <span>选择 ZIP 材质包</span>
+              </button>
+              <button id="heroBtnFolder" class="btn-secondary btn-lg" type="button">
+                <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-8z"/>
+                </svg>
+                <span>选择文件夹</span>
+              </button>
+            </div>
+          </div>
+          <input id="hiddenFileInput" type="file" accept=".zip" multiple class="hidden" />
+        </section>
+
+        <!-- Main Workbench -->
+        <section id="workbenchView" class="workbench hidden">
+          <!-- 1. Selected Pack Card -->
+          <div class="sheet-card pack-card">
+            <div class="pack-row">
+              <div class="pack-thumb-frame">
+                <img id="packIconImg" class="pack-thumb hidden" alt="pack icon" />
+                <div id="packIconFallback" class="pack-thumb-fallback">
+                  <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M14 4L24 9.5V18.5L14 24L4 18.5V9.5L14 4Z"/>
+                    <path d="M14 14L24 9.5M14 14L4 9.5M14 14V24"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="pack-info">
+                <div class="pack-title-line">
+                  <h2 id="packTitle" class="pack-title">Pack Name</h2>
+                  <span id="packDetectedBadge" class="detected-pill">识别为 1.8.9</span>
+                </div>
+                <p id="packDesc" class="pack-desc">材质包简介</p>
+                <div id="packStatsRow" class="pack-stats"></div>
+              </div>
+            </div>
+            <div id="packWarningsBox" class="notice-banner hidden"></div>
+          </div>
+
+          <!-- 2. Version Route Card -->
+          <div class="sheet-card route-card">
+            <div class="section-head">
+              <h3 class="section-title">版本转换</h3>
+              <span id="directionPill" class="direction-badge upgrade">升级迁移</span>
+            </div>
+
+            <div class="route-grid">
+              <div class="version-col">
+                <span class="field-label">当前版本</span>
+                <button id="btnPickSource" class="version-card-btn" type="button">
+                  <div class="vc-text">
+                    <span id="sourceVerValue" class="vc-value">自动 · 1.8.9</span>
+                    <span id="sourceVerSub" class="vc-meta">1.8 – 1.8.9 · format 1</span>
+                  </div>
+                  <svg class="vc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 6 8 10 12 6"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="swap-col">
+                <button id="btnSwapVersions" class="swap-btn" type="button" title="交换源版本与目标版本">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 7h12M13 4l3 3-3 3"/>
+                    <path d="M16 13H4M7 10l-3 3 3 3"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="version-col">
+                <span class="field-label">目标版本</span>
+                <button id="btnPickTarget" class="version-card-btn is-target" type="button">
+                  <div class="vc-text">
+                    <span id="targetVerValue" class="vc-value">26.3</span>
+                    <span id="targetVerSub" class="vc-meta">26.3 最新正式版 · format 97.1</span>
+                  </div>
+                  <svg class="vc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 6 8 10 12 6"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="quick-row">
+              <span class="quick-label">常用目标</span>
+              <div id="quickTargetChips" class="quick-pills"></div>
+            </div>
+          </div>
+
+          <!-- 3. macOS System Settings Grouped Options -->
+          <div class="sheet-card settings-card">
+            <div class="setting-row">
+              <div class="setting-label-col">
+                <div class="setting-label">输出格式</div>
+                <div class="setting-sub">ZIP 可直接装入游戏，文件夹便于查看编辑</div>
+              </div>
+              <div class="segmented" data-opt="outputFormat">
+                <button type="button" class="seg-btn active" data-val="zip">ZIP 压缩包</button>
+                <button type="button" class="seg-btn" data-val="folder">文件夹</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label-col">
+                <div class="setting-label">着色器兼容处理</div>
+                <div class="setting-sub">跨大版本时自动隔离不兼容着色器，防止游戏加载报错</div>
+              </div>
+              <div class="segmented" data-opt="shaderPolicy">
+                <button type="button" class="seg-btn active" data-val="auto">自动保护</button>
+                <button type="button" class="seg-btn" data-val="keep">保留原样</button>
+                <button type="button" class="seg-btn" data-val="remove">全部移除</button>
+              </div>
+            </div>
+
+            <button id="btnToggleOptions" class="more-options-trigger" type="button" aria-expanded="false">
+              <span>更多高级选项（输出路径 / 光照 / JSON 校验）</span>
+              <svg id="optionsChevron" class="vc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 6 8 10 12 6"/>
+              </svg>
+            </button>
+
+            <div id="optionsBody" class="options-drawer collapsed">
+              <div class="options-drawer-inner">
+                <div class="setting-row">
+                  <div class="setting-label-col">
+                    <div class="setting-label">输出目录</div>
+                    <div id="outputDirDisplay" class="setting-sub mono">output\</div>
+                  </div>
+                  <button id="btnChangeOutputDir" class="btn-secondary btn-md" type="button">更改文件夹</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-label-col">
+                    <div class="setting-label">物品栏光照 (1.15.2+)</div>
+                    <div class="setting-sub">改善部分旧版 3D 模型在背包中显示偏暗的问题</div>
+                  </div>
+                  <div class="segmented" data-opt="guiLight">
+                    <button type="button" class="seg-btn active" data-val="none">默认</button>
+                    <button type="button" class="seg-btn" data-val="front">正面</button>
+                    <button type="button" class="seg-btn" data-val="side">侧面</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-label-col">
+                    <div class="setting-label">跳过全透明空白切片</div>
+                    <div class="setting-sub">防止旧版 icons.png 切出全透明新图标导致游戏内隐形</div>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="optSkipEmpty" type="checkbox" checked />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-label-col">
+                    <div class="setting-label">严格 JSON 与动画修复</div>
+                    <div class="setting-sub">自动清理 BOM、注释、尾逗号及异常 frametime</div>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="optSanitizeJson" type="checkbox" checked />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Primary Action Row -->
+          <div class="action-bar">
+            <button id="btnConvertCurrent" class="btn-primary btn-xl" type="button">
+              <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.2 10a5.8 5.8 0 0 1 10-4L16 7.8M16 4.2v3.6h-3.6"/>
+                <path d="M15.8 10a5.8 5.8 0 0 1-10 4L4 12.2M4 15.8v-3.6h3.6"/>
+              </svg>
+              <span id="btnConvertCurrentText">开始转换材质包</span>
+            </button>
+
+            <button id="btnConvertAll" class="btn-secondary btn-xl hidden" type="button">
+              <span>批量转换全部 (<span id="convertAllCount">0</span>)</span>
+            </button>
+          </div>
+
+          <!-- 5. Progress & Result Card -->
+          <div id="jobCard" class="sheet-card job-card hidden">
+            <div class="job-header">
+              <div class="job-status-left">
+                <div id="jobSpinner" class="ring-spinner"></div>
+                <div id="jobCheckIcon" class="status-circle success hidden">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4.5 10.5 8.5 14.5 15.5 6.5"/>
+                  </svg>
+                </div>
+                <div id="jobFailIcon" class="status-circle fail hidden">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                    <line x1="6" y1="6" x2="14" y2="14"/>
+                    <line x1="14" y1="6" x2="6" y2="14"/>
+                  </svg>
+                </div>
+                <div class="job-text">
+                  <div id="jobTitle" class="job-title">正在转换…</div>
+                  <div id="jobSubtitle" class="job-subtitle">初始化转换引擎</div>
+                </div>
+              </div>
+              <div id="jobPercent" class="job-percent">0%</div>
+            </div>
+
+            <div class="progress-track">
+              <div id="jobProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+
+            <div id="jobActions" class="job-actions hidden">
+              <button id="btnRevealOutput" class="btn-primary btn-md" type="button">
+                <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2.75 6.25A1.75 1.75 0 0 1 4.5 4.5h3.15a1.5 1.5 0 0 1 1.12.5l1.13 1.25h5.6a1.75 1.75 0 0 1 1.75 1.75v6.25A1.75 1.75 0 0 1 15.5 16h-11a1.75 1.75 0 0 1-1.75-1.75v-8z"/>
+                </svg>
+                <span>在文件夹中显示</span>
+              </button>
+              <button id="btnInstallGame" class="btn-secondary btn-md" type="button">
+                <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 3.5v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/>
+                </svg>
+                <span>一键安装到游戏</span>
+              </button>
+              <div id="validationPill" class="validation-badge"></div>
+            </div>
+
+            <div id="jobWarnings" class="notice-banner hidden"></div>
+            <div id="jobTimeline" class="timeline"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Version Picker Modal Sheet -->
+  <div id="versionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle" class="modal-title">选择目标版本</h3>
+          <p class="modal-sub">支持 Minecraft Java Edition 1.7.2 至 26.4 全系版本</p>
+        </div>
+        <button id="btnCloseModal" class="toolbar-icon-btn" type="button" title="关闭">
+          <svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <line x1="5" y1="5" x2="15" y2="15"/>
+            <line x1="15" y1="5" x2="5" y2="15"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-search-wrap">
+        <svg class="search-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+          <circle cx="9" cy="9" r="5.5"/>
+          <line x1="13.2" y1="13.2" x2="17" y2="17"/>
+        </svg>
+        <input id="versionSearchInput" class="modal-search" type="text" placeholder="搜索版本号，例如 1.8.9、1.12.2、1.20.1、1.21.4、26.3…" />
+      </div>
+
+      <div id="modalAutoRow" class="modal-auto-row hidden">
+        <button id="btnSelectAuto" class="ver-item auto-item" type="button">
+          <div>
+            <div class="ver-item-id">自动识别版本（推荐）</div>
+            <div class="ver-item-meta">智能读取 pack.mcmeta 并校验实际文件结构</div>
+          </div>
+          <span class="ver-tag">自动</span>
+        </button>
+      </div>
+
+      <div id="versionGridHost" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Creator Watermark -->
+  <a
+    id="authorWatermark"
+    class="author-watermark"
+    href="https://space.bilibili.com/511065051"
+    target="_blank"
+    rel="noopener noreferrer"
+    title="点击访问 @浪神玩游戏 的 Bilibili 主页"
+  >
+    <span class="watermark-text">@浪神玩游戏</span>
+    <svg class="watermark-arrow" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4.25 9.75L9.75 4.25M5.25 4.25H9.75V8.75"/>
+    </svg>
+  </a>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
