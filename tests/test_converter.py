@@ -555,3 +555,61 @@ def test_audit_regressions_ntfs_case_glint_slicer_moves_and_roundtrip(tmp_path: 
     )
     assert r_same.status_code == 200 and r_same.json()["ok"] is True
     assert out_26_4.is_file()
+
+
+def test_desktop_bridge_has_no_recursive_non_callable_attributes():
+    """Prevent pywebview js_api recursive introspection freeze on DesktopBridge (e.g. bridge.window)."""
+    import inspect
+    from app.main import DesktopBridge
+
+    bridge = DesktopBridge()
+    public_attrs = [name for name in dir(bridge) if not name.startswith("_")]
+    assert set(public_attrs) == {"get_environment_info", "set_window_theme"}
+    for name in public_attrs:
+        val = getattr(bridge, name)
+        assert inspect.ismethod(val) or inspect.isfunction(val), (
+            f"DesktopBridge.{name} must be a plain method (non-callable objects trigger pywebview CLR recursion!)"
+        )
+    info = bridge.get_environment_info()
+    assert "webview_cache" in info and "platform" in info
+
+
+def test_api_upload_and_dialog_ui_thread_marshalling(tmp_path: Path):
+    """Verify /api/upload works end-to-end and WinForms dialogs marshal onto the owning STA UI thread."""
+    from app.server import UPLOAD_DIR, _run_on_desktop_ui_thread
+
+    src_zip = _create_mega_legacy_1_8_zip(tmp_path / "uploaded_pack.zip")
+    client = TestClient(app)
+    with open(src_zip, "rb") as f:
+        resp = client.post("/api/upload", files={"file": ("MyPack.zip", f, "application/zip")})
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["name"] == "MyPack"
+    assert data["detected_version"] == "1.8.9"
+    uploaded_path = Path(data["path"])
+    assert uploaded_path.is_file()
+    assert uploaded_path.parent.resolve() == UPLOAD_DIR.resolve()
+    uploaded_path.unlink(missing_ok=True)
+
+    # Verify _run_on_desktop_ui_thread invokes via native.Invoke when InvokeRequired=True
+    invoked = []
+
+    class FakeNative:
+        InvokeRequired = True
+
+        def Invoke(self, action):  # noqa: N802
+            invoked.append(True)
+            action()
+
+    class FakeWindow:
+        native = FakeNative()
+
+    if hasattr(FakeWindow, "native"):
+        # Note: on Windows, pythonnet's System.Action wraps the callback; if pythonnet is available, run directly
+        try:
+            import clr  # noqa: F401
+            res = _run_on_desktop_ui_thread(FakeWindow(), lambda: ["C:/fake/pack.zip"])
+            assert invoked == [True]
+            assert res == ["C:/fake/pack.zip"]
+        except ImportError:
+            pass

@@ -62,6 +62,24 @@ def _enable_windows_hidpi() -> None:
 
 
 _WIN32_ICON_HANDLES: list[int] = []
+_MAIN_WINDOW_HWND: int = 0
+
+
+def _capture_win32_hwnd(window: object) -> int:
+    """Capture the Win32 HWND safely on the UI thread (called from window.events.shown)."""
+    global _MAIN_WINDOW_HWND
+    if os.name != "nt":
+        return 0
+    try:
+        native = getattr(window, "native", None)
+        if native is not None:
+            hwnd = int(native.Handle.ToInt64())
+            if hwnd:
+                _MAIN_WINDOW_HWND = hwnd
+                return hwnd
+    except Exception:
+        pass
+    return _MAIN_WINDOW_HWND
 
 
 def _apply_win32_window_icon(window: object, ico_path: Path) -> None:
@@ -69,10 +87,7 @@ def _apply_win32_window_icon(window: object, ico_path: Path) -> None:
     if os.name != "nt" or not ico_path.is_file():
         return
     try:
-        native = getattr(window, "native", None)
-        if native is None:
-            return
-        hwnd = int(native.Handle.ToInt64())
+        hwnd = _capture_win32_hwnd(window)
         if not hwnd:
             return
         user32 = ctypes.windll.user32
@@ -128,18 +143,12 @@ def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> bool:
     return False
 
 
-def _apply_windows_titlebar_theme(dark: bool, window: object | None = None) -> None:
+def _apply_windows_titlebar_theme(dark: bool) -> None:
     """Sync Windows 11 native titlebar color with the in-app Light / Dark theme."""
     if os.name != "nt":
         return
     try:
-        hwnd = 0
-        if window is not None:
-            native = getattr(window, "native", None)
-            if native is not None:
-                hwnd = int(native.Handle.ToInt64())
-        if not hwnd:
-            hwnd = int(ctypes.windll.user32.GetActiveWindow() or 0)
+        hwnd = _MAIN_WINDOW_HWND or int(ctypes.windll.user32.GetActiveWindow() or 0)
         if not hwnd:
             return
         value = ctypes.c_int(1 if dark else 0)
@@ -152,10 +161,11 @@ def _apply_windows_titlebar_theme(dark: bool, window: object | None = None) -> N
 
 
 class DesktopBridge:
-    """JS-to-Python bridge exposed via window.pywebview.api in desktop mode."""
+    """JS-to-Python bridge exposed via window.pywebview.api in desktop mode.
 
-    def __init__(self) -> None:
-        self.window: object | None = None
+    IMPORTANT: Do NOT attach window/CLR objects as attributes on this class, because
+    pywebview recursively introspects all attributes of js_api when injecting JS bindings!
+    """
 
     def get_environment_info(self) -> dict[str, str]:
         return {
@@ -164,7 +174,7 @@ class DesktopBridge:
         }
 
     def set_window_theme(self, theme: str) -> bool:
-        _apply_windows_titlebar_theme(theme == "dark", self.window)
+        _apply_windows_titlebar_theme(theme == "dark")
         return True
 
 
@@ -244,26 +254,30 @@ def run_desktop(web_only: bool = False, port: int | None = None) -> None:
             background_color="#F5F5F7",
             text_select=False,
         )
-        bridge.window = window
         set_desktop_window(window)
 
         # Register native full-path drag-and-drop hook on DOM load!
         def _bind_dnd() -> None:
+            import json
             from webview.dom import DOMEventHandler
 
             def _on_drop(e: dict) -> None:
                 files = e.get("dataTransfer", {}).get("files", [])
                 paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
-                if paths:
-                    import json
-                    window.evaluate_js(f"window.__onNativeFileDrop && window.__onNativeFileDrop({json.dumps(paths)});")
+                window.evaluate_js(
+                    f"void (window.__onNativeFileDrop && window.__onNativeFileDrop({json.dumps(paths)}));"
+                )
 
             window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
             window.dom.document.events.drop += DOMEventHandler(_on_drop, True, True)
 
+        def _on_shown() -> None:
+            _capture_win32_hwnd(window)
+            if APP_ICO_PATH.is_file():
+                _apply_win32_window_icon(window, APP_ICO_PATH)
+
         window.events.loaded += _bind_dnd
-        if APP_ICO_PATH.is_file():
-            window.events.shown += lambda: _apply_win32_window_icon(window, APP_ICO_PATH)
+        window.events.shown += _on_shown
 
         webview.start(
             gui="edgechromium",

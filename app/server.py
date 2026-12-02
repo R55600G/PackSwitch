@@ -43,6 +43,7 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="packswitch")
 
 # Optional pywebview window reference set by main.py for native dialogs
 _DESKTOP_WINDOW: Any = None
+_DIALOG_LOCK = threading.Lock()
 
 
 def set_desktop_window(win: Any) -> None:
@@ -90,42 +91,68 @@ class InstallToMinecraftRequest(BaseModel):
 # Helper: Native Windows HiDPI file/folder dialog (pywebview or tkinter fallback)
 # ---------------------------------------------------------------------------
 
+def _run_on_desktop_ui_thread(window: Any, fn: Any) -> Any:
+    """Marshal WinForms modal dialogs onto the owning STA UI thread to avoid COM/CLR hangs."""
+    native = getattr(window, "native", None)
+    if os.name == "nt" and native is not None and getattr(native, "InvokeRequired", False):
+        from System import Action  # type: ignore[import-not-found]
+
+        box: dict[str, Any] = {}
+
+        def _invoke_target() -> None:
+            try:
+                box["res"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["err"] = exc
+
+        native.Invoke(Action(_invoke_target))
+        if "err" in box:
+            raise box["err"]
+        return box.get("res")
+    return fn()
+
+
 def _pick_dialog(mode: str) -> list[str]:
     """Open native Windows file/folder chooser cleanly on HiDPI displays."""
-    if _DESKTOP_WINDOW is not None:
-        import webview
-        if mode == "files":
-            res = _DESKTOP_WINDOW.create_file_dialog(
-                webview.FileDialog.OPEN,
-                allow_multiple=True,
-                file_types=("Minecraft 材质包 (*.zip)", "所有文件 (*.*)"),
-            )
-        elif mode == "folder":
-            res = _DESKTOP_WINDOW.create_file_dialog(webview.FileDialog.FOLDER)
-        else:
-            res = _DESKTOP_WINDOW.create_file_dialog(webview.FileDialog.FOLDER)
-        return list(res) if res else []
-
-    # Fallback via tkinter in a clean subprocess-free thread (Windows COM safe)
-    import tkinter as tk
-    from tkinter import filedialog
-
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes("-topmost", True)
+    if not _DIALOG_LOCK.acquire(blocking=False):
+        return []
     try:
-        if mode == "files":
-            paths = filedialog.askopenfilenames(
-                title="选择 Minecraft 材质包 (.zip)",
-                filetypes=[("Minecraft 材质包", "*.zip"), ("所有文件", "*.*")],
-            )
-            return list(paths) if paths else []
-        else:
+        if _DESKTOP_WINDOW is not None:
+            import webview
+
+            def _open_dialog() -> Any:
+                if mode == "files":
+                    return _DESKTOP_WINDOW.create_file_dialog(
+                        webview.FileDialog.OPEN,
+                        allow_multiple=True,
+                        file_types=("Minecraft 材质包 (*.zip)", "所有文件 (*.*)"),
+                    )
+                return _DESKTOP_WINDOW.create_file_dialog(webview.FileDialog.FOLDER)
+
+            res = _run_on_desktop_ui_thread(_DESKTOP_WINDOW, _open_dialog)
+            return list(res) if res else []
+
+        # Fallback via tkinter in a clean subprocess-free thread (Windows COM safe)
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            if mode == "files":
+                paths = filedialog.askopenfilenames(
+                    title="选择 Minecraft 材质包 (.zip)",
+                    filetypes=[("Minecraft 材质包", "*.zip"), ("所有文件", "*.*")],
+                )
+                return list(paths) if paths else []
             title = "选择材质包文件夹" if mode == "folder" else "选择输出目录"
             p = filedialog.askdirectory(title=title)
             return [p] if p else []
+        finally:
+            root.destroy()
     finally:
-        root.destroy()
+        _DIALOG_LOCK.release()
 
 
 def _detect_minecraft_resourcepacks() -> list[str]:
