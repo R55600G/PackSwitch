@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -12,7 +13,14 @@ from typing import Any
 
 from PIL import Image
 
-from .io_utils import decode_zip_filename, read_json_lenient, _strip_json_comments, _strip_trailing_commas
+from .io_utils import (
+    _strip_json_comments,
+    _strip_trailing_commas,
+    _win_long_path,
+    decode_zip_filename,
+    read_json_lenient,
+    resolve_folder_pack_source,
+)
 from .versions import VersionInfo, guess_version_by_pack_format, resolve_version
 
 MC_COLOR_RE = re.compile(r"§[0-9a-fk-orA-FK-OR]")
@@ -296,6 +304,12 @@ def inspect_pack(source: Path) -> PackInspection:
     size_bytes = 0
     is_zip = False
     warnings: list[str] = []
+    mcmeta_read_errors: dict[str, str] = {}
+
+    if source.is_dir():
+        source, step_up_note = resolve_folder_pack_source(source)
+        if step_up_note:
+            warnings.append(step_up_note)
 
     if source.is_file() and zipfile.is_zipfile(source):
         is_zip = True
@@ -322,45 +336,71 @@ def inspect_pack(source: Path) -> PackInspection:
                 else:
                     rel_entries[decoded] = None
     elif source.is_dir():
-        for p in source.rglob("*"):
-            if p.is_dir():
-                continue
-            rel = p.relative_to(source).as_posix()
-            parts = rel.split("/")
-            if parts[0] == "__MACOSX" or any(pt in (".DS_Store", "Thumbs.db", "desktop.ini") or pt.startswith("._") for pt in parts):
-                continue
-            size_bytes += p.stat().st_size
-            low = rel.lower()
-            if low in ("pack.mcmeta", "pack.png") or low.endswith("/pack.mcmeta") or low.endswith("/pack.png"):
+        for dirpath, dirnames, filenames in os.walk(source, onerror=lambda _e: None):
+            # Prune OS junk dirs upfront
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in ("__MACOSX",) and not d.startswith("._")
+            ]
+            dp = Path(dirpath)
+            for fname in filenames:
+                if fname in (".DS_Store", "Thumbs.db", "desktop.ini") or fname.startswith("._"):
+                    continue
+                p = dp / fname
                 try:
-                    rel_entries[rel] = p.read_bytes()
-                except Exception:
+                    rel = p.relative_to(source).as_posix()
+                except ValueError:
+                    continue
+                try:
+                    size_bytes += p.stat().st_size
+                except OSError:
+                    try:
+                        size_bytes += os.stat(_win_long_path(p)).st_size
+                    except OSError:
+                        pass
+                low = rel.lower()
+                if low in ("pack.mcmeta", "pack.png") or low.endswith("/pack.mcmeta") or low.endswith("/pack.png"):
+                    try:
+                        rel_entries[rel] = p.read_bytes()
+                    except OSError:
+                        try:
+                            with open(_win_long_path(p), "rb") as rf:
+                                rel_entries[rel] = rf.read()
+                        except Exception as exc:
+                            rel_entries[rel] = None
+                            if low == "pack.mcmeta" or low.endswith("/pack.mcmeta"):
+                                mcmeta_read_errors[low] = str(exc)
+                else:
                     rel_entries[rel] = None
-            else:
-                rel_entries[rel] = None
     else:
         raise ValueError(f"无法识别的材质包文件（仅支持 .zip 或文件夹）: {source}")
 
-    # Detect nested root prefix
+    # Detect nested root prefix (prioritize directories containing pack.mcmeta over bare assets/)
     prefix = ""
-    has_root_marker = any(
-        k.lower() == "pack.mcmeta" or k.lower().startswith("assets/")
-        for k in rel_entries
-    )
-    if not has_root_marker:
-        candidates: list[tuple[int, str]] = []
+    has_root_mcmeta = any(k.lower() == "pack.mcmeta" for k in rel_entries)
+    has_root_assets = any(k.lower().startswith("assets/") for k in rel_entries)
+    if not has_root_mcmeta:
+        candidates: list[tuple[int, int, str]] = []
         for k in rel_entries:
             low = k.lower()
             if low.endswith("/pack.mcmeta"):
                 cand = k[: -len("pack.mcmeta")]
-                candidates.append((cand.count("/"), cand))
+                candidates.append((0, cand.count("/"), cand))
             elif "/assets/" in low:
                 idx = low.find("/assets/")
                 cand = k[: idx + 1]
-                candidates.append((cand.count("/"), cand))
-        if candidates:
-            candidates.sort(key=lambda c: c[0])
-            prefix = candidates[0][1]
+                candidates.append((1, cand.count("/"), cand))
+        if has_root_assets:
+            # Only unwrap if a depth-1 child actually contains BOTH pack.mcmeta and assets/
+            nested_full = [
+                c for c in candidates
+                if c[0] == 0 and c[1] == 1 and any(rk.startswith(c[2]) and rk[len(c[2]):].lower().startswith("assets/") for rk in rel_entries)
+            ]
+            if nested_full:
+                prefix = nested_full[0][2]
+        elif candidates:
+            candidates.sort(key=lambda c: (c[0], c[1]))
+            prefix = candidates[0][2]
 
     is_nested = bool(prefix)
     if is_nested:
@@ -377,10 +417,14 @@ def inspect_pack(source: Path) -> PackInspection:
     low_map = {k.lower(): v for k, v in stripped.items()}
 
     mcmeta_raw = low_map.get("pack.mcmeta")
+    mcmeta_err_key = (prefix + "pack.mcmeta").lower()
     has_mcmeta = mcmeta_raw is not None
     mcmeta_obj, mcmeta_repaired = _parse_mcmeta_bytes(mcmeta_raw)
     if not has_mcmeta:
-        warnings.append("缺少 pack.mcmeta 文件，转换时将自动生成标准配置")
+        if mcmeta_err_key in mcmeta_read_errors:
+            warnings.append(f"读取 pack.mcmeta 失败（{mcmeta_read_errors[mcmeta_err_key]}），转换时将尝试重新生成")
+        else:
+            warnings.append("缺少 pack.mcmeta 文件，转换时将自动生成标准配置")
     elif mcmeta_obj is None:
         warnings.append("pack.mcmeta JSON 语法存在错误，转换时将自动修复重建")
     elif mcmeta_repaired:

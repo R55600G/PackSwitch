@@ -613,3 +613,127 @@ def test_api_upload_and_dialog_ui_thread_marshalling(tmp_path: Path):
             assert res == ["C:/fake/pack.zip"]
         except ImportError:
             pass
+
+
+def test_redstone_dust_1_8_to_1_21_and_back_plus_portal_and_tropical_fish(tmp_path: Path):
+    """Verify 1.8.9 redstone_dust_cross/line/overlays -> 1.9+/1.21+ dot/line0/line1/overlay and back."""
+    pack_dir = tmp_path / "rs_pack_1_8"
+    blocks_dir = pack_dir / "assets/minecraft/textures/blocks"
+    items_dir = pack_dir / "assets/minecraft/textures/items"
+    blocks_dir.mkdir(parents=True)
+    items_dir.mkdir(parents=True)
+    (pack_dir / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"pack_format": 1, "description": "Redstone 1.8.9"}}),
+        encoding="utf-8",
+    )
+
+    # Create exact Dewier-style 16x16 horizontal line + cross + blank overlays
+    cross = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y in range(16):
+        for x in (7, 8):
+            cross.putpixel((x, y), (255, 255, 255, 255))
+    for x in range(16):
+        for y in (7, 8):
+            cross.putpixel((x, y), (255, 255, 255, 255))
+    for y in (6, 9):
+        for x in (6, 7, 8, 9):
+            cross.putpixel((x, y), (255, 255, 255, 255))
+    cross.save(blocks_dir / "redstone_dust_cross.png")
+
+    line = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for x in range(16):
+        for y in (7, 8):
+            line.putpixel((x, y), (255, 255, 255, 255))
+    line.save(blocks_dir / "redstone_dust_line.png")
+
+    empty = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    empty.save(blocks_dir / "redstone_dust_cross_overlay.png")
+    empty.save(blocks_dir / "redstone_dust_line_overlay.png")
+
+    # Portal & clownfish rename regressions
+    (blocks_dir / "portal.png").write_bytes(_png_bytes(16, 16, (160, 40, 220, 255)))
+    (items_dir / "fish_clownfish_raw.png").write_bytes(_png_bytes(16, 16, (255, 130, 30, 255)))
+
+    # 1. Upgrade 1.8.9 -> 1.21.1
+    out_121 = tmp_path / "rs_1_21_1.zip"
+    res = convert_pack(pack_dir, out_121, ConversionOptions(from_version="1.8.9", to_version="1.21.1"))
+    assert res.success, res.error
+    assert res.validation["status"] == "ready", res.validation
+
+    with zipfile.ZipFile(out_121) as zf:
+        names = set(zf.namelist())
+        assert "assets/minecraft/textures/block/redstone_dust_dot.png" in names
+        assert "assets/minecraft/textures/block/redstone_dust_line0.png" in names
+        assert "assets/minecraft/textures/block/redstone_dust_line1.png" in names
+        assert "assets/minecraft/textures/block/redstone_dust_overlay.png" in names
+        assert "assets/minecraft/textures/block/redstone_dust_cross.png" not in names
+        assert "assets/minecraft/textures/block/redstone_dust_line.png" not in names
+        assert "assets/minecraft/textures/block/nether_portal.png" in names
+        assert "assets/minecraft/textures/item/tropical_fish.png" in names
+
+        dot = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/block/redstone_dust_dot.png"))).convert("RGBA")
+        # Must crop center [5..11, 5..11], NOT keep full 16x16 cross arms!
+        assert dot.getbbox() == (5, 5, 11, 11), f"Unexpected dot bbox: {dot.getbbox()}"
+
+        l0 = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/block/redstone_dust_line0.png"))).convert("RGBA")
+        l1 = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/block/redstone_dust_line1.png"))).convert("RGBA")
+        # Must be rotated 90° to VERTICAL (x=7..8, y=0..15)!
+        assert l0.getbbox() == (7, 0, 9, 16), f"Unexpected line0 bbox: {l0.getbbox()}"
+        assert l1.getbbox() == (7, 0, 9, 16), f"Unexpected line1 bbox: {l1.getbbox()}"
+
+        ov = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/block/redstone_dust_overlay.png"))).convert("RGBA")
+        assert ov.getbbox() is None  # Blank overlay preserved to suppress vanilla sparkles!
+
+    # 2. Downgrade back 1.21.1 -> 1.8.9
+    out_back = tmp_path / "rs_back_1_8_9.zip"
+    res_b = convert_pack(out_121, out_back, ConversionOptions(from_version="1.21.1", to_version="1.8.9"))
+    assert res_b.success, res_b.error
+    with zipfile.ZipFile(out_back) as zf:
+        bnames = set(zf.namelist())
+        assert "assets/minecraft/textures/blocks/redstone_dust_cross.png" in bnames
+        assert "assets/minecraft/textures/blocks/redstone_dust_line.png" in bnames
+        assert "assets/minecraft/textures/blocks/redstone_dust_dot.png" not in bnames
+        assert "assets/minecraft/textures/blocks/portal.png" in bnames
+        assert "assets/minecraft/textures/items/fish_clownfish_raw.png" in bnames
+        line_b = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/blocks/redstone_dust_line.png"))).convert("RGBA")
+        assert line_b.getbbox() == (0, 7, 16, 9), f"Expected horizontal line back, got {line_b.getbbox()}"
+
+
+def test_folder_import_assets_subfolder_recovery_and_readonly_files(tmp_path: Path):
+    """Verify folder import recovers if user picks assets/ or assets/minecraft/ and survives Read-Only files."""
+    import os
+
+    pack_dir = tmp_path / "MyFolderPack"
+    tex_dir = pack_dir / "assets/minecraft/textures/blocks"
+    tex_dir.mkdir(parents=True)
+    mcmeta_p = pack_dir / "pack.mcmeta"
+    mcmeta_p.write_text(json.dumps({"pack": {"pack_format": 1, "description": "Folder Pack"}}), encoding="utf-8")
+    tex_p = tex_dir / "brick.png"
+    tex_p.write_bytes(_png_bytes(16, 16, (180, 70, 50, 255)))
+
+    # 1. Selecting inner assets/ subfolder auto-steps up to parent pack root
+    info_assets = inspect_pack(pack_dir / "assets")
+    assert info_assets.has_pack_mcmeta is True
+    assert Path(info_assets.path).resolve() == pack_dir.resolve()
+    assert info_assets.detected_version in ("1.7.10", "1.8.9")
+
+    # 2. Selecting inner assets/minecraft/ subfolder also auto-steps up cleanly
+    info_mc = inspect_pack(pack_dir / "assets" / "minecraft")
+    assert info_mc.has_pack_mcmeta is True
+    assert Path(info_mc.path).resolve() == pack_dir.resolve()
+
+    # 3. Read-only pack.mcmeta & textures in imported folder must NOT cause PermissionError during conversion
+    os.chmod(mcmeta_p, 0o444)
+    os.chmod(tex_p, 0o444)
+    try:
+        out_zip = tmp_path / "folder_ro_out.zip"
+        res = convert_pack(pack_dir / "assets", out_zip, ConversionOptions(from_version="auto", to_version="1.21.1"))
+        assert res.success, res.error
+        assert res.validation["status"] == "ready", res.validation
+        with zipfile.ZipFile(out_zip) as zf:
+            names = set(zf.namelist())
+            assert "pack.mcmeta" in names
+            assert "assets/minecraft/textures/block/bricks.png" in names
+    finally:
+        os.chmod(mcmeta_p, 0o666)
+        os.chmod(tex_p, 0o666)

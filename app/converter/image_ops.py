@@ -429,6 +429,212 @@ def create_offhand_slots_1_9(pack_root: Path) -> bool:
     return True
 
 
+def _transform_square_frames(img: Image.Image, fn: Any) -> Image.Image:
+    """Apply a per-frame transform cleanly to either a single square image or a vertical animation strip."""
+    w, h = img.size
+    if w > 0 and h > w and h % w == 0:
+        frames = h // w
+        out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        for i in range(frames):
+            sub = img.crop((0, i * w, w, (i + 1) * w))
+            out.paste(fn(sub), (0, i * w))
+        return out
+    return fn(img)
+
+
+def _crop_center_dot_frame(frame: Image.Image) -> Image.Image:
+    """Extract the 1.8.9 center dot region [5..11, 5..11] (out of 16x16) onto a transparent canvas."""
+    w, h = frame.size
+    x1 = round(5 * w / 16)
+    y1 = round(5 * h / 16)
+    x2 = max(x1 + 1, round(11 * w / 16))
+    y2 = max(y1 + 1, round(11 * h / 16))
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    canvas.paste(frame.crop((x1, y1, x2, y2)), (x1, y1))
+    return canvas
+
+
+def _crop_vertical_band_frame(frame: Image.Image) -> Image.Image:
+    """Extract the central vertical strip [5..11, 0..16] from a cross texture when no line texture exists."""
+    w, h = frame.size
+    x1 = round(5 * w / 16)
+    x2 = max(x1 + 1, round(11 * w / 16))
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    canvas.paste(frame.crop((x1, 0, x2, h)), (x1, 0))
+    return canvas
+
+
+def _copy_mcmeta_if_exists(src_png: Path, dst_png: Path) -> None:
+    src_meta = src_png.with_name(src_png.name + ".mcmeta")
+    if src_meta.is_file():
+        dst_meta = dst_png.with_name(dst_png.name + ".mcmeta")
+        if not dst_meta.exists():
+            dst_meta.write_bytes(src_meta.read_bytes())
+
+
+def convert_redstone_dust_1_9_forwards(pack_root: Path, block_dir_name: str = "block") -> int:
+    """Convert <= 1.8.9 redstone_dust_cross/line (+ overlays) into 1.9+ dot/line0/line1/overlay."""
+    bdir = pack_root / "assets" / "minecraft" / "textures" / block_dir_name
+    if not bdir.is_dir():
+        return 0
+
+    cross_p = bdir / "redstone_dust_cross.png"
+    line_p = bdir / "redstone_dust_line.png"
+    cross_ov_p = bdir / "redstone_dust_cross_overlay.png"
+    line_ov_p = bdir / "redstone_dust_line_overlay.png"
+
+    if not any(p.is_file() for p in (cross_p, line_p, cross_ov_p, line_ov_p)):
+        return 0
+
+    dot_p = bdir / "redstone_dust_dot.png"
+    line0_p = bdir / "redstone_dust_line0.png"
+    line1_p = bdir / "redstone_dust_line1.png"
+    ov_p = bdir / "redstone_dust_overlay.png"
+
+    cross_im = _open_rgba(cross_p) if cross_p.is_file() else None
+    line_im = _open_rgba(line_p) if line_p.is_file() else None
+    cross_ov_im = _open_rgba(cross_ov_p) if cross_ov_p.is_file() else None
+    line_ov_im = _open_rgba(line_ov_p) if line_ov_p.is_file() else None
+
+    created = 0
+
+    # 1. Line0 & Line1: 1.8 redstone_dust_line.png is horizontal -> rotate 90° CW to vertical for 1.9+
+    vert_line_im: Image.Image | None = None
+    line_meta_src: Path | None = None
+    if line_im is not None:
+        vert_line_im = _transform_square_frames(line_im, lambda fr: fr.transpose(Image.Transpose.ROTATE_270))
+        line_meta_src = line_p
+    elif cross_im is not None:
+        vert_line_im = _transform_square_frames(cross_im, _crop_vertical_band_frame)
+        line_meta_src = cross_p
+
+    if vert_line_im is not None:
+        for dst in (line0_p, line1_p):
+            if not dst.exists():
+                _save_png(vert_line_im, dst)
+                if line_meta_src is not None:
+                    _copy_mcmeta_if_exists(line_meta_src, dst)
+                created += 1
+
+    # 2. Dot: crop center [5..11, 5..11] of 1.8 redstone_dust_cross.png (NOT full cross!)
+    if not dot_p.exists():
+        if cross_im is not None:
+            dot_im = _transform_square_frames(cross_im, _crop_center_dot_frame)
+            _save_png(dot_im, dot_p)
+            _copy_mcmeta_if_exists(cross_p, dot_p)
+            created += 1
+        elif line_im is not None:
+            dot_im = _transform_square_frames(line_im, _crop_center_dot_frame)
+            _save_png(dot_im, dot_p)
+            _copy_mcmeta_if_exists(line_p, dot_p)
+            created += 1
+
+    # 3. Overlay: ALWAYS write redstone_dust_overlay.png if either legacy overlay exists
+    #    (even when fully transparent, so vanilla's white sparkle overlay won't bleed through!)
+    if not ov_p.exists() and (cross_ov_im is not None or line_ov_im is not None):
+        ref_im = line_ov_im or cross_ov_im
+        assert ref_im is not None
+        ov_out = Image.new("RGBA", ref_im.size, (0, 0, 0, 0))
+        if line_ov_im is not None and not _is_fully_transparent(line_ov_im):
+            rot_ov = _transform_square_frames(line_ov_im, lambda fr: fr.transpose(Image.Transpose.ROTATE_270))
+            if rot_ov.size != ov_out.size:
+                rot_ov = rot_ov.resize(ov_out.size, Image.Resampling.NEAREST)
+            ov_out = Image.alpha_composite(ov_out, rot_ov)
+        if cross_ov_im is not None and not _is_fully_transparent(cross_ov_im):
+            dot_ov = _transform_square_frames(cross_ov_im, _crop_center_dot_frame)
+            if dot_ov.size != ov_out.size:
+                dot_ov = dot_ov.resize(ov_out.size, Image.Resampling.NEAREST)
+            ov_out = Image.alpha_composite(ov_out, dot_ov)
+        _save_png(ov_out, ov_p)
+        created += 1
+
+    # 4. Remove obsolete 1.8 redstone dust files once migrated
+    if created > 0:
+        for old_p in (cross_p, line_p, cross_ov_p, line_ov_p):
+            if old_p.is_file():
+                old_p.unlink(missing_ok=True)
+                old_m = old_p.with_name(old_p.name + ".mcmeta")
+                if old_m.exists():
+                    old_m.unlink(missing_ok=True)
+
+    return created
+
+
+def convert_redstone_dust_1_9_backwards(pack_root: Path, block_dir_name: str = "blocks") -> int:
+    """Convert >= 1.9 redstone_dust_dot/line0/line1/overlay back to <= 1.8.9 cross/line (+ overlays)."""
+    bdir = pack_root / "assets" / "minecraft" / "textures" / block_dir_name
+    if not bdir.is_dir():
+        return 0
+
+    dot_p = bdir / "redstone_dust_dot.png"
+    line0_p = bdir / "redstone_dust_line0.png"
+    line1_p = bdir / "redstone_dust_line1.png"
+    ov_p = bdir / "redstone_dust_overlay.png"
+
+    if not any(p.is_file() for p in (dot_p, line0_p, line1_p, ov_p)):
+        return 0
+
+    cross_p = bdir / "redstone_dust_cross.png"
+    line_p = bdir / "redstone_dust_line.png"
+    cross_ov_p = bdir / "redstone_dust_cross_overlay.png"
+    line_ov_p = bdir / "redstone_dust_line_overlay.png"
+
+    dot_im = _open_rgba(dot_p) if dot_p.is_file() else None
+    src_line_p = line0_p if line0_p.is_file() else (line1_p if line1_p.is_file() else None)
+    line_im = _open_rgba(src_line_p) if src_line_p is not None else None
+    ov_im = _open_rgba(ov_p) if ov_p.is_file() else None
+
+    created = 0
+
+    # 1. 1.8 line: rotate vertical line0 90° CCW back to horizontal
+    horiz_line_im: Image.Image | None = None
+    if line_im is not None:
+        horiz_line_im = _transform_square_frames(line_im, lambda fr: fr.transpose(Image.Transpose.ROTATE_90))
+        if not line_p.exists():
+            _save_png(horiz_line_im, line_p)
+            if src_line_p is not None:
+                _copy_mcmeta_if_exists(src_line_p, line_p)
+            created += 1
+
+    # 2. 1.8 cross: composite vertical line + horizontal line + center dot
+    if not cross_p.exists() and (line_im is not None or dot_im is not None):
+        ref_im = line_im or dot_im
+        assert ref_im is not None
+        cross_out = Image.new("RGBA", ref_im.size, (0, 0, 0, 0))
+        if line_im is not None:
+            cross_out = Image.alpha_composite(cross_out, line_im)
+        if horiz_line_im is not None:
+            h_arm = horiz_line_im if horiz_line_im.size == cross_out.size else horiz_line_im.resize(cross_out.size, Image.Resampling.NEAREST)
+            cross_out = Image.alpha_composite(cross_out, h_arm)
+        if dot_im is not None:
+            d_im = dot_im if dot_im.size == cross_out.size else dot_im.resize(cross_out.size, Image.Resampling.NEAREST)
+            cross_out = Image.alpha_composite(cross_out, d_im)
+        _save_png(cross_out, cross_p)
+        created += 1
+
+    # 3. 1.8 overlays
+    if ov_im is not None:
+        horiz_ov = _transform_square_frames(ov_im, lambda fr: fr.transpose(Image.Transpose.ROTATE_90))
+        if not line_ov_p.exists():
+            _save_png(horiz_ov, line_ov_p)
+            created += 1
+        if not cross_ov_p.exists():
+            h_ov = horiz_ov if horiz_ov.size == ov_im.size else horiz_ov.resize(ov_im.size, Image.Resampling.NEAREST)
+            cross_ov = Image.alpha_composite(ov_im, h_ov)
+            _save_png(cross_ov, cross_ov_p)
+            created += 1
+
+    if created > 0:
+        for old_p in (dot_p, line0_p, line1_p, ov_p):
+            if old_p.is_file():
+                old_p.unlink(missing_ok=True)
+                old_m = old_p.with_name(old_p.name + ".mcmeta")
+                if old_m.exists():
+                    old_m.unlink(missing_ok=True)
+
+    return created
+
+
 # ---------------------------------------------------------------------------
 # 1.12 <-> 1.13: Water grayscale/colorize & Map Icons layout
 # ---------------------------------------------------------------------------

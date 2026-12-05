@@ -23,6 +23,8 @@ from .image_ops import (
     convert_creative_tabs_1_19_3,
     convert_enchant_glint_1_15,
     convert_map_icons_1_13,
+    convert_redstone_dust_1_9_backwards,
+    convert_redstone_dust_1_9_forwards,
     convert_title_logo_1_20,
     convert_water_backwards_1_12,
     convert_water_forwards_1_13,
@@ -46,6 +48,7 @@ from .io_utils import (
     read_json_lenient,
     read_text_tolerant,
     rename_case_safe,
+    rmtree_force,
     write_json_strict,
 )
 from .item_definitions import (
@@ -1327,9 +1330,13 @@ def convert_pack(
 
             if _crossed(source_v, target_v, 120):
                 item_dir = "item" if target_v.order >= 160 else "items"
+                block_dir = "block" if target_v.order >= 160 else "blocks"
                 c_frames = convert_compass_clock_forwards(pack_root, item_dir)
                 if c_frames:
                     tex_details.append(f"拆分指南针/时钟帧 {c_frames} 张")
+                rs_cnt = convert_redstone_dust_1_9_forwards(pack_root, block_dir)
+                if rs_cnt:
+                    tex_details.append(f"重构 1.9+ 红石粉贴图 {rs_cnt} 张")
                 if create_offhand_slots_1_9(pack_root):
                     tex_details.append("生成 1.9 副手快捷栏框")
 
@@ -1455,9 +1462,13 @@ def convert_pack(
 
             if _crossed_down(source_v, target_v, 120):
                 item_dir = "items" if target_v.order < 160 else "item"
+                block_dir = "blocks" if target_v.order < 160 else "block"
                 cc = convert_compass_clock_backwards(pack_root, item_dir)
                 if cc:
                     tex_details.append(f"合并 1.8 指南针/时钟长条贴图 {cc} 张")
+                rs_cnt = convert_redstone_dust_1_9_backwards(pack_root, block_dir)
+                if rs_cnt:
+                    tex_details.append(f"还原 1.8 红石粉贴图 {rs_cnt} 张")
 
             emit("贴图切片与图集重构", "；".join(tex_details) if tex_details else "无需重构图集切片")
 
@@ -1553,4 +1564,4 @@ def convert_pack(
     finally:
         # Always clean temporary work dir inside .cache/work
         if work_session.exists():
-            shutil.rmtree(work_session, ignore_errors=True)
+            rmtree_force(work_session)

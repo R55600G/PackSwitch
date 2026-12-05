@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -54,40 +55,138 @@ def _sanitize_rel_path(raw_name: str) -> Path | None:
     return Path(*parts)
 
 
+def _win_long_path(p: Path) -> str:
+    """Return Windows extended-length path (\\\\?\\...) when path approaches MAX_PATH."""
+    s = str(p.resolve())
+    if os.name == "nt" and len(s) >= 240 and not s.startswith("\\\\?\\"):
+        if s.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + s[2:]
+        return "\\\\?\\" + s
+    return s
+
+
+def make_tree_writable(root: Path) -> None:
+    """Ensure all copied files and folders are writable (clears Windows Read-Only flags)."""
+    if not root.exists():
+        return
+    if root.is_file():
+        try:
+            os.chmod(root, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        try:
+            os.chmod(dirpath, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        except OSError:
+            pass
+        for fname in filenames:
+            fp = os.path.join(dirpath, fname)
+            try:
+                os.chmod(fp, stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+
+
+def rmtree_force(path: Path) -> None:
+    """Remove a directory tree reliably on Windows even if files are marked Read-Only."""
+    if not path.exists():
+        return
+
+    def _on_exc(func: Any, fpath: str, _exc: BaseException) -> None:
+        try:
+            os.chmod(fpath, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+            func(fpath)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onexc=_on_exc)
+
+
+def _dir_has_file_ci(folder: Path, filename_lower: str) -> bool:
+    try:
+        for child in folder.iterdir():
+            if child.name.lower() == filename_lower and child.is_file():
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def resolve_folder_pack_source(source: Path) -> tuple[Path, str | None]:
+    """Recover gracefully if user accidentally picked the inner `assets/` or `assets/minecraft/` folder.
+
+    Windows folder pickers hide files (like `pack.mcmeta`), so users frequently double-click
+    into their pack folder and select the visible `assets` subfolder by mistake.
+    """
+    if not source.is_dir() or _dir_has_file_ci(source, "pack.mcmeta"):
+        return source, None
+
+    low_name = source.name.lower()
+    if low_name == "assets" and source.parent != source:
+        parent = source.parent
+        if _dir_has_file_ci(parent, "pack.mcmeta") or (
+            (source / "minecraft").is_dir() and _dir_has_file_ci(parent, "pack.png")
+        ):
+            return (
+                parent,
+                f"检测到选择了材质包内部的 assets 子目录，已自动定位到材质包根目录「{parent.name}」",
+            )
+    elif low_name == "minecraft" and source.parent.name.lower() == "assets" and source.parent.parent != source.parent:
+        grandparent = source.parent.parent
+        if _dir_has_file_ci(grandparent, "pack.mcmeta"):
+            return (
+                grandparent,
+                f"检测到选择了材质包内部的 assets/minecraft 子目录，已自动定位到材质包根目录「{grandparent.name}」",
+            )
+    return source, None
+
+
 def find_pack_root(extracted_dir: Path) -> tuple[Path, bool]:
     """Locate the actual resource pack root (unwrapping accidental wrapper folders).
 
     Returns (pack_root, was_unwrapped).
     """
-    def _has_marker(folder: Path) -> bool:
-        for child in folder.iterdir():
-            low = child.name.lower()
-            if low == "pack.mcmeta" and child.is_file():
-                return True
-            if low == "assets" and child.is_dir():
-                return True
-        return False
+    def _has_mcmeta(folder: Path) -> bool:
+        return _dir_has_file_ci(folder, "pack.mcmeta")
 
-    if _has_marker(extracted_dir):
+    def _has_assets(folder: Path) -> bool:
+        try:
+            return any(c.name.lower() == "assets" and c.is_dir() for c in folder.iterdir())
+        except OSError:
+            return False
+
+    if _has_mcmeta(extracted_dir):
         return extracted_dir, False
 
-    # Search up to depth 4 for a single meaningful nested pack root
-    candidates: list[tuple[int, Path]] = []
+    # Search up to depth 4; prioritize folders containing pack.mcmeta over folders with only assets/
+    candidates: list[tuple[int, int, Path]] = []
     for root, dirs, files in os.walk(extracted_dir):
-        dirs[:] = [d for d in dirs if d not in JUNK_NAMES]
+        dirs[:] = [d for d in dirs if d not in JUNK_NAMES and not d.startswith("._")]
         p = Path(root)
         rel_depth = len(p.relative_to(extracted_dir).parts)
+        if rel_depth == 0:
+            continue
         if rel_depth > 4:
             dirs[:] = []
             continue
         lower_files = {f.lower() for f in files}
         lower_dirs = {d.lower() for d in dirs}
-        if "pack.mcmeta" in lower_files or "assets" in lower_dirs:
-            candidates.append((rel_depth, p))
+        if "pack.mcmeta" in lower_files:
+            candidates.append((0, rel_depth, p))
+        elif "assets" in lower_dirs:
+            candidates.append((1, rel_depth, p))
+
+    if _has_assets(extracted_dir):
+        # Only unwrap if a depth-1 child has BOTH pack.mcmeta and assets/
+        nested_full = [c for c in candidates if c[0] == 0 and c[1] == 1 and _has_assets(c[2])]
+        if nested_full:
+            return nested_full[0][2], True
+        return extracted_dir, False
 
     if candidates:
-        candidates.sort(key=lambda item: item[0])
-        return candidates[0][1], True
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return candidates[0][2], True
 
     return extracted_dir, False
 
@@ -111,16 +210,22 @@ def extract_pack(source: Path, dest_dir: Path) -> tuple[Path, list[str]]:
     Returns (pack_root, notes).
     """
     notes: list[str] = []
+    if source.is_dir():
+        source, step_up_note = resolve_folder_pack_source(source)
+        if step_up_note:
+            notes.append(step_up_note)
     dest_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = dest_dir / "_raw"
     if raw_dir.exists():
-        shutil.rmtree(raw_dir)
+        rmtree_force(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
     if source.is_dir():
         def _ignore(_src: str, names: list[str]) -> set[str]:
             return {n for n in names if n in JUNK_NAMES or n.startswith("._")}
         shutil.copytree(source, raw_dir, dirs_exist_ok=True, ignore=_ignore)
+        # Clear Windows Read-Only attributes copied from source folder so pack.mcmeta/JSON/PNGs remain writable
+        make_tree_writable(raw_dir)
     elif source.is_file() and zipfile.is_zipfile(source):
         recovered_names = 0
         with zipfile.ZipFile(source, "r") as zf:
@@ -150,10 +255,10 @@ def extract_pack(source: Path, dest_dir: Path) -> tuple[Path, list[str]]:
     # Move final pack root cleanly to dest_dir / "pack"
     pack_dir = dest_dir / "pack"
     if pack_dir.exists():
-        shutil.rmtree(pack_dir)
+        rmtree_force(pack_dir)
     shutil.move(str(root), str(pack_dir))
     if raw_dir.exists():
-        shutil.rmtree(raw_dir, ignore_errors=True)
+        rmtree_force(raw_dir)
 
     normalize_top_level_casing(pack_dir)
     return pack_dir, notes
