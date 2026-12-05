@@ -132,15 +132,55 @@ def _find_free_port(host: str = "127.0.0.1") -> int:
         return int(s.getsockname()[1])
 
 
-def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> bool:
+def _bind_local_socket(host: str = "127.0.0.1", port: int | None = None) -> tuple[socket.socket, int]:
+    """Bind a local TCP socket once and pass it directly to uvicorn (eliminates port TOCTOU races)."""
+    last_exc: OSError | None = None
+    attempts = 1 if port else 5
+    for _ in range(attempts):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind((host, port or 0))
+            sock.set_inheritable(True)
+            bound_port = int(sock.getsockname()[1])
+            return sock, bound_port
+        except OSError as exc:
+            last_exc = exc
+            try:
+                sock.close()
+            except OSError:
+                pass
+    raise RuntimeError(f"无法绑定本地端口 ({host}:{port or 0})：{last_exc}")
+
+
+def _wait_for_server(
+    host: str,
+    port: int,
+    timeout: float = 20.0,
+    server: object | None = None,
+    server_done: threading.Event | None = None,
+    server_errors: list[str] | None = None,
+) -> tuple[bool, str | None]:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.25):
-                return True
-        except OSError:
-            time.sleep(0.08)
-    return False
+        if server_done is not None and server_done.is_set():
+            detail = server_errors[0] if server_errors else "后端服务线程意外提前退出"
+            return False, detail
+        if server is not None and getattr(server, "started", False):
+            try:
+                with socket.create_connection((host, port), timeout=0.35):
+                    return True, None
+            except OSError:
+                pass
+        else:
+            try:
+                with socket.create_connection((host, port), timeout=0.25):
+                    return True, None
+            except OSError:
+                pass
+        time.sleep(0.08)
+    if server_errors:
+        return False, server_errors[0]
+    return False, None
 
 
 def _apply_windows_titlebar_theme(dark: bool) -> None:
@@ -225,7 +265,7 @@ def _launch_edge_app_fallback(url: str) -> None:
 def run_desktop(web_only: bool = False, port: int | None = None) -> None:
     _enable_windows_hidpi()
     host = "127.0.0.1"
-    chosen_port = port or _find_free_port(host)
+    bound_sock, chosen_port = _bind_local_socket(host, port)
     url = f"http://{host}:{chosen_port}"
 
     config = uvicorn.Config(
@@ -237,11 +277,46 @@ def run_desktop(web_only: bool = False, port: int | None = None) -> None:
         access_log=False,
     )
     server = uvicorn.Server(config)
-    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_done = threading.Event()
+    server_errors: list[str] = []
+
+    def _serve_backend() -> None:
+        import traceback
+
+        try:
+            server.run(sockets=[bound_sock])
+        except BaseException as exc:  # noqa: BLE001 (also captures uvicorn SystemExit)
+            tb = traceback.format_exc()
+            server_errors.append(f"{type(exc).__name__}: {exc}\n{tb}")
+            try:
+                print(f"[PackSwitch] 后端服务启动异常:\n{tb}", file=sys.stderr)
+            except Exception:
+                pass
+        finally:
+            server_done.set()
+
+    server_thread = threading.Thread(target=_serve_backend, daemon=True)
     server_thread.start()
 
-    if not _wait_for_server(host, chosen_port):
-        raise RuntimeError("本地后端服务启动超时")
+    ready, err_detail = _wait_for_server(
+        host,
+        chosen_port,
+        timeout=20.0,
+        server=server,
+        server_done=server_done,
+        server_errors=server_errors,
+    )
+    if not ready:
+        try:
+            bound_sock.close()
+        except OSError:
+            pass
+        if err_detail:
+            raise RuntimeError(f"本地后端服务启动失败：\n{err_detail}")
+        raise RuntimeError(
+            f"本地后端服务启动超时（{host}:{chosen_port}，等待 20 秒无响应）。\n"
+            f"请检查是否被杀毒软件/防火墙拦截本地端口，并查看日志：{TMP_DIR / 'packswitch.log'}"
+        )
 
     if web_only:
         print(f"PackSwitch Web UI listening at {url}")

@@ -748,3 +748,216 @@ def test_folder_import_assets_subfolder_recovery_and_readonly_files(tmp_path: Pa
     finally:
         os.chmod(mcmeta_p, 0o666)
         os.chmod(tex_p, 0o666)
+
+
+def test_p0_optifine_sky_and_anim_properties_sanitization(tmp_path: Path):
+    """Verify P0: sky source=/blend=/omitted-source/root-relocation and anim from=/to= path rewriting."""
+    pack_dir = tmp_path / "optifine_p0_1_8"
+    sky_dir = pack_dir / "assets/minecraft/mcpatcher/sky"
+    anim_dir = pack_dir / "assets/minecraft/mcpatcher/anim"
+    sky_dir.mkdir(parents=True)
+    anim_dir.mkdir(parents=True)
+    (pack_dir / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"pack_format": 1, "description": "Sky P0 Pack"}}),
+        encoding="utf-8",
+    )
+
+    # Misplaced sky/*.properties directly in sky/ (not sky/world0/) with uppercase/spaces/parens
+    (sky_dir / "Night Sky (1).png").write_bytes(_png_bytes(64, 32, (20, 30, 80, 255)))
+    (sky_dir / "Sky1.properties").write_text(
+        "startFadeIn=18:00\nendFadeIn=19:00\nendFadeOut=24:00\nblend=ADD\nsource=./Night Sky (1).png\n",
+        encoding="utf-8",
+    )
+
+    # Omitted source= with matching sibling Sky2.png
+    (sky_dir / "Sky2.png").write_bytes(_png_bytes(64, 32, (120, 180, 255, 255)))
+    (sky_dir / "Sky2.properties").write_text(
+        "startFadeIn=5:30\nendFadeIn=6:00\nendFadeOut=18:00\nblend=REPLACE\n",
+        encoding="utf-8",
+    )
+
+    # Explicit mcpatcher/ path with uppercase + spaces
+    (sky_dir / "Cloud (Day).png").write_bytes(_png_bytes(64, 32, (240, 240, 255, 255)))
+    (sky_dir / "Sky3.properties").write_text(
+        "startFadeIn=6:00\nendFadeIn=7:00\nendFadeOut=24:00\nsource=mcpatcher/sky/world0/Cloud (Day).png\n",
+        encoding="utf-8",
+    )
+
+    # Non-sliced block anim property: from= & to= must both be migrated/sanitized
+    (anim_dir / "Lava Anim (HD).png").write_bytes(_png_bytes(16, 32, (255, 100, 20, 255)))
+    (anim_dir / "custom_portal.properties").write_text(
+        "from=./Lava Anim (HD).png\nto=textures/blocks/portal.png\nx=0\ny=0\nw=16\nh=16\nduration=2\n",
+        encoding="utf-8",
+    )
+
+    out_121 = tmp_path / "optifine_p0_1_21_1.zip"
+    res = convert_pack(pack_dir, out_121, ConversionOptions(from_version="1.8.9", to_version="1.21.1"))
+    assert res.success, res.error
+    assert res.validation["status"] == "ready", res.validation
+
+    with zipfile.ZipFile(out_121) as zf:
+        names = set(zf.namelist())
+        # Misplaced sky/ root files relocated cleanly into optifine/sky/world0/
+        assert "assets/minecraft/optifine/sky/world0/night_sky_1.png" in names
+        assert "assets/minecraft/optifine/sky/world0/sky1.properties" in names
+        assert "assets/minecraft/optifine/sky/world0/sky2.png" in names
+        assert "assets/minecraft/optifine/sky/world0/sky2.properties" in names
+        assert "assets/minecraft/optifine/sky/world0/cloud_day.png" in names
+        assert "assets/minecraft/optifine/sky/world0/sky3.properties" in names
+
+        s1 = zf.read("assets/minecraft/optifine/sky/world0/sky1.properties").decode("utf-8")
+        assert "source=./night_sky_1.png" in s1
+        assert "blend=add" in s1
+        assert "endFadeOut=24:00" in s1  # Valid 24:00 preserved untouched!
+        assert "startFadeOut=" not in s1  # Valid omitted startFadeOut not mangled!
+
+        s2 = zf.read("assets/minecraft/optifine/sky/world0/sky2.properties").decode("utf-8")
+        assert "source=./sky2.png" in s2
+        assert "blend=replace" in s2
+
+        s3 = zf.read("assets/minecraft/optifine/sky/world0/sky3.properties").decode("utf-8")
+        assert "source=optifine/sky/world0/cloud_day.png" in s3
+
+        ap = zf.read("assets/minecraft/optifine/anim/custom_portal.properties").decode("utf-8")
+        assert "from=./lava_anim_hd.png" in ap
+        assert "to=textures/block/nether_portal.png" in ap
+
+
+def test_p1_optifine_anim_dynamic_hud_to_native_1_20_2_sprites(tmp_path: Path):
+    """Verify P1: OptiFine anim/*.properties for widgets/icons convert into native 1.20.2+ sprite animations."""
+    pack_dir = tmp_path / "hud_anim_1_8"
+    gui_dir = pack_dir / "assets/minecraft/textures/gui"
+    anim_dir = pack_dir / "assets/minecraft/mcpatcher/anim"
+    gui_dir.mkdir(parents=True)
+    anim_dir.mkdir(parents=True)
+    (pack_dir / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"pack_format": 1, "description": "Dynamic HUD Pack"}}),
+        encoding="utf-8",
+    )
+
+    # 2x HD (512x512) widgets.png + 1x (256x256) icons.png
+    widgets = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    widgets.paste(Image.new("RGBA", (364, 44), (40, 40, 50, 255)), (0, 0))      # hotbar
+    widgets.paste(Image.new("RGBA", (400, 40), (90, 90, 100, 255)), (0, 132))   # button
+    widgets.save(gui_dir / "widgets.png")
+
+    icons = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    icons.paste(Image.new("RGBA", (15, 15), (255, 255, 255, 255)), (0, 0))      # crosshair
+    icons.save(gui_dir / "icons.png")
+
+    # 1. 2x HD RGB Hotbar strip (4 frames: 364 x 176) with uppercase/spaces/parens filename
+    hotbar_strip = Image.new("RGBA", (364, 44 * 4), (0, 0, 0, 0))
+    colors = [(255, 40, 40, 255), (40, 255, 40, 255), (40, 80, 255, 255), (255, 220, 40, 255)]
+    for i, c in enumerate(colors):
+        hotbar_strip.paste(Image.new("RGBA", (364, 44), c), (0, i * 44))
+    hotbar_strip.save(anim_dir / "Hotbar RGB (1).png")
+    (anim_dir / "Hotbar RGB (1).properties").write_text(
+        "from=./Hotbar RGB (1).png\nto=textures/gui/widgets.png\nx=0\ny=0\nw=364\nh=44\nduration=2\ninterpolate=true\n",
+        encoding="utf-8",
+    )
+
+    # 2. 2x HD animated button (2 frames: 400 x 80) with custom tile.N + duration.N -> must preserve nine_slice!
+    btn_strip = Image.new("RGBA", (400, 40 * 2), (0, 0, 0, 0))
+    btn_strip.paste(Image.new("RGBA", (400, 40), (100, 120, 240, 255)), (0, 0))
+    btn_strip.paste(Image.new("RGBA", (400, 40), (160, 190, 255, 255)), (0, 40))
+    btn_strip.save(anim_dir / "btn_glow.png")
+    (anim_dir / "btn_glow.properties").write_text(
+        "from=./btn_glow.png\nto=textures/gui/widgets.png\nx=0\ny=132\nw=400\nh=40\nduration=3\ntile.0=0\ntile.1=1\nduration.1=6\n",
+        encoding="utf-8",
+    )
+
+    # 3. 1x square animated crosshair (3 frames: 15 x 45)
+    cross_strip = Image.new("RGBA", (15, 15 * 3), (0, 0, 0, 0))
+    for i, c in enumerate([(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255)]):
+        cross_strip.paste(Image.new("RGBA", (15, 15), c), (0, i * 15))
+    cross_strip.save(anim_dir / "crosshair_anim.png")
+    (anim_dir / "crosshair_anim.properties").write_text(
+        "from=./crosshair_anim.png\nto=minecraft:textures/gui/icons.png\nx=0\ny=0\nw=15\nh=15\n",
+        encoding="utf-8",
+    )
+
+    out_121 = tmp_path / "hud_anim_1_21_1.zip"
+    res = convert_pack(pack_dir, out_121, ConversionOptions(from_version="1.8.9", to_version="1.21.1"))
+    assert res.success, res.error
+    assert res.validation["status"] == "ready", res.validation
+
+    with zipfile.ZipFile(out_121) as zf:
+        names = set(zf.namelist())
+        # Hotbar sprite: 364x176 strip + width/height/frametime/interpolate
+        hb_im = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png"))).convert("RGBA")
+        assert hb_im.size == (364, 176)
+        assert hb_im.getpixel((10, 10)) == (255, 40, 40, 255)
+        assert hb_im.getpixel((10, 44 + 10)) == (40, 255, 40, 255)
+        assert hb_im.getpixel((10, 88 + 10)) == (40, 80, 255, 255)
+        hb_meta = json.loads(zf.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png.mcmeta").decode("utf-8"))
+        assert hb_meta["animation"]["width"] == 364
+        assert hb_meta["animation"]["height"] == 44
+        assert hb_meta["animation"]["frametime"] == 2
+        assert hb_meta["animation"]["interpolate"] is True
+
+        # Button sprite: 400x80 strip + BOTH nine_slice gui.scaling AND animation frames!
+        btn_im = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/gui/sprites/widget/button.png"))).convert("RGBA")
+        assert btn_im.size == (400, 80)
+        btn_meta = json.loads(zf.read("assets/minecraft/textures/gui/sprites/widget/button.png.mcmeta").decode("utf-8"))
+        assert btn_meta["gui"]["scaling"]["type"] == "nine_slice"
+        assert btn_meta["animation"]["width"] == 400
+        assert btn_meta["animation"]["height"] == 40
+        assert btn_meta["animation"]["frametime"] == 3
+        assert btn_meta["animation"]["frames"] == [0, {"index": 1, "time": 6}]
+
+        # Crosshair sprite: 15x45 square strip (no redundant width/height)
+        cr_im = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/gui/sprites/hud/crosshair.png"))).convert("RGBA")
+        assert cr_im.size == (15, 45)
+        cr_meta = json.loads(zf.read("assets/minecraft/textures/gui/sprites/hud/crosshair.png.mcmeta").decode("utf-8"))
+        assert cr_meta["animation"]["frametime"] == 1
+        assert "width" not in cr_meta["animation"]
+
+        # Obsolete .properties targeting deleted widgets.png / icons.png should be cleaned up
+        assert "assets/minecraft/optifine/anim/hotbar_rgb_1.properties" not in names
+        assert "assets/minecraft/optifine/anim/btn_glow.properties" not in names
+        assert "assets/minecraft/optifine/anim/crosshair_anim.properties" not in names
+
+    # 4. Standalone anim-only pack (1.16.5 -> 26.3, NO widgets.png in pack!)
+    standalone = tmp_path / "standalone_anim_1_16"
+    s_anim = standalone / "assets/minecraft/optifine/anim"
+    s_anim.mkdir(parents=True)
+    (standalone / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"pack_format": 6, "description": "Anim-only 1.16.5"}}),
+        encoding="utf-8",
+    )
+    s_strip = Image.new("RGBA", (182, 22 * 3), (0, 200, 255, 255))
+    s_strip.save(s_anim / "rgb_bar.png")
+    (s_anim / "rgb_bar.properties").write_text(
+        "from=./rgb_bar.png\nto=textures/gui/widgets.png\nx=0\ny=0\nw=182\nh=22\nduration=2\n",
+        encoding="utf-8",
+    )
+    out_263 = tmp_path / "standalone_anim_26_3.zip"
+    res2 = convert_pack(standalone, out_263, ConversionOptions(from_version="1.16.5", to_version="26.3"))
+    assert res2.success and res2.validation["status"] == "ready", res2
+    with zipfile.ZipFile(out_263) as zf:
+        im2 = Image.open(io.BytesIO(zf.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png")))
+        assert im2.size == (182, 66)
+        m2 = json.loads(zf.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png.mcmeta").decode("utf-8"))
+        assert m2["animation"] == {"frametime": 2, "width": 182, "height": 22}
+
+
+def test_backend_socket_bind_and_early_failure_reporting():
+    """Verify _bind_local_socket binds cleanly and _wait_for_server fails fast with real backend error."""
+    import threading
+    from app.main import _bind_local_socket, _wait_for_server
+
+    sock, port = _bind_local_socket("127.0.0.1", None)
+    try:
+        assert isinstance(port, int) and port > 0
+    finally:
+        sock.close()
+
+    done = threading.Event()
+    done.set()
+    errs = ["OSError: [WinError 10013] simulated permission error"]
+    t0 = time.perf_counter()
+    ok, detail = _wait_for_server("127.0.0.1", port, timeout=15.0, server_done=done, server_errors=errs)
+    elapsed = time.perf_counter() - t0
+    assert ok is False
+    assert detail and "WinError 10013" in detail
+    assert elapsed < 1.0, f"Expected immediate fail-fast, waited {elapsed:.2f}s"

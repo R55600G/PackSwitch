@@ -6,14 +6,16 @@ and all PNG color modes safely by normalizing to RGBA before compositing.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-from .io_utils import write_json_strict
+from .io_utils import read_json_lenient, read_text_tolerant, write_json_strict
 
 
 def _open_rgba(path: Path) -> Image.Image | None:
@@ -1155,3 +1157,321 @@ def reverse_slicer_26_2(pack_root: Path, specs: list[dict[str, Any]]) -> int:
         _save_png(canvas, pack_root / in_rel)
         rebuilt += 1
     return rebuilt
+
+
+# ---------------------------------------------------------------------------
+# P1: OptiFine/MCPatcher anim/*.properties -> Native 1.20.2+ gui/sprites animations
+# ---------------------------------------------------------------------------
+
+def _sanitize_anim_segment(seg: str) -> str:
+    s = seg.lower().replace(" ", "_").replace("(", "").replace(")", "")
+    return re.sub(r"[^a-z0-9._\-]", "_", s)
+
+
+def _normalize_anim_target(raw_to: str) -> str | None:
+    """Normalize an OptiFine anim `to=` target into `assets/<ns>/textures/...` lowercase form."""
+    val = raw_to.strip().replace("\\", "/")
+    if not val:
+        return None
+    while val.startswith("./"):
+        val = val[2:]
+    val = val.lstrip("/")
+    if ":" in val:
+        ns, rest = val.split(":", 1)
+        ns = ns.lower()
+        rest = rest.lstrip("/")
+        if not rest.startswith("textures/"):
+            return None
+        return f"assets/{ns}/{rest}".lower()
+    low = val.lower()
+    if low.startswith("assets/"):
+        return low
+    if low.startswith("textures/"):
+        return f"assets/minecraft/{low}"
+    return None
+
+
+def _resolve_anim_from_file(pack_root: Path, prop_file: Path, raw_from: str) -> Path | None:
+    """Locate the animation strip PNG referenced by `from=` (tolerating post-sanitization lowercase names)."""
+    val = raw_from.strip().replace("\\", "/")
+    if not val:
+        return None
+    if val.lower().startswith("minecraft:"):
+        val = val[len("minecraft:"):]
+
+    mc = pack_root / "assets" / "minecraft"
+    bases: list[tuple[Path, str]] = []
+    if val.startswith("./"):
+        bases.append((prop_file.parent, val[2:]))
+    elif val.startswith("~/"):
+        rel = val[2:]
+        bases.append((mc / "optifine", rel))
+        bases.append((mc / "mcpatcher", rel))
+    elif val.lower().startswith("assets/"):
+        bases.append((pack_root, val))
+    elif val.lower().startswith(("optifine/", "mcpatcher/")):
+        sub = val.split("/", 1)[1]
+        bases.append((mc / "optifine", sub))
+        bases.append((mc / "mcpatcher", sub))
+    elif val.lower().startswith("textures/"):
+        bases.append((mc, val))
+    else:
+        bases.append((prop_file.parent, val))
+        bases.append((mc, val))
+
+    for base_dir, rel in bases:
+        raw_parts = [p for p in rel.split("/") if p and p != "."]
+        if not raw_parts or any(p == ".." for p in raw_parts):
+            continue
+        cand_raw = base_dir.joinpath(*raw_parts)
+        if cand_raw.is_file():
+            return cand_raw
+        san_parts = [_sanitize_anim_segment(p) for p in raw_parts]
+        cand_san = base_dir.joinpath(*san_parts)
+        if cand_san.is_file():
+            return cand_san
+    return None
+
+
+def _parse_int_safe(val: str | None, default: int | None = None) -> int | None:
+    if val is None:
+        return default
+    try:
+        return int(val.strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _infer_anim_sheet_size(
+    entry: dict[str, Any],
+    ax: int,
+    ay: int,
+    aw: int,
+    ah: int,
+) -> tuple[int, int]:
+    """Infer target sheet resolution (dst_w, dst_h) when the pack omitted the base static sheet."""
+    outputs = [o for o in entry.get("outputs", []) if not o.get("multipart") and "box" in o]
+    if not outputs:
+        return (256, 256)
+    base_tw, base_th = outputs[0]["box"][4], outputs[0]["box"][5]
+
+    # Prefer an exact integer scale match against a known sprite box (handles 2x/4x HD standalone anims!)
+    for out_spec in outputs:
+        bx, by, bw, bh, tw, th = out_spec["box"]
+        if tw != base_tw or th != base_th or bw <= 0 or bh <= 0:
+            continue
+        if aw % bw == 0 and ah % bh == 0:
+            kx = aw // bw
+            ky = ah // bh
+            if kx == ky and kx >= 1 and ax == bx * kx and ay == by * ky:
+                return (base_tw * kx, base_th * ky)
+
+    for k in (1, 2, 4, 8, 16):
+        if ax + aw <= base_tw * k and ay + ah <= base_th * k:
+            return (base_tw * k, base_th * k)
+    k = max(1, math.ceil(max((ax + aw) / max(1, base_tw), (ay + ah) / max(1, base_th))))
+    return (base_tw * k, base_th * k)
+
+
+def convert_optifine_anim_to_sprites_1_20_2(
+    pack_root: Path,
+    slicer_entries: list[dict[str, Any]],
+    sheet_sizes: dict[str, tuple[int, int]],
+    skip_empty_sprites: bool = True,
+) -> dict[str, int]:
+    """Convert OptiFine/MCPatcher anim/*.properties targeting 1.20.2 sliced HUD sheets into native
+    vanilla gui/sprites/*.png + .png.mcmeta frame animations (no OptiFine/Animatica required!).
+    """
+    stats = {"props_converted": 0, "sprites_animated": 0}
+    mc = pack_root / "assets" / "minecraft"
+    anim_dirs = [d for d in (mc / "optifine" / "anim", mc / "mcpatcher" / "anim") if d.is_dir()]
+    if not anim_dirs:
+        return stats
+
+    sheet_map: dict[str, dict[str, Any]] = {}
+    for entry in slicer_entries:
+        in_rel = entry.get("input")
+        if isinstance(in_rel, str):
+            sheet_map[in_rel.lower()] = entry
+
+    prop_files: list[Path] = []
+    for ad in anim_dirs:
+        prop_files.extend(sorted(ad.rglob("*.properties")))
+
+    for prop_file in prop_files:
+        try:
+            text = read_text_tolerant(prop_file)
+        except OSError:
+            continue
+
+        props: dict[str, str] = {}
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or s.startswith(("#", "!")) or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            props[k.strip()] = v.strip()
+
+        to_rel = _normalize_anim_target(props.get("to", ""))
+        if not to_rel or to_rel not in sheet_map:
+            continue
+
+        ax = _parse_int_safe(props.get("x"))
+        ay = _parse_int_safe(props.get("y"))
+        aw = _parse_int_safe(props.get("w"))
+        ah = _parse_int_safe(props.get("h"))
+        if ax is None or ay is None or aw is None or ah is None or aw <= 0 or ah <= 0:
+            continue
+
+        from_path = _resolve_anim_from_file(pack_root, prop_file, props.get("from", ""))
+        if from_path is None:
+            continue
+        from_img = _open_rgba(from_path)
+        if from_img is None or from_img.width <= 0 or from_img.height <= 0:
+            continue
+
+        # Normalize strip width to target animation width aw if needed
+        if from_img.width != aw:
+            scaled_h = max(ah, round(from_img.height * aw / from_img.width))
+            from_img = from_img.resize((aw, scaled_h), Image.Resampling.NEAREST)
+
+        num_frames = from_img.height // ah
+        if num_frames < 1:
+            continue
+
+        entry = sheet_map[to_rel]
+        dst_w, dst_h = sheet_sizes.get(to_rel) or _infer_anim_sheet_size(entry, ax, ay, aw, ah)
+
+        default_dur = max(1, _parse_int_safe(props.get("duration"), 1) or 1)
+        interp = props.get("interpolate", "").lower() == "true"
+
+        # Parse optional tile.N & duration.N sequences
+        tile_entries: list[tuple[int, int]] = []
+        dur_overrides: dict[int, int] = {}
+        for k, v in props.items():
+            if k.startswith("tile."):
+                idx = _parse_int_safe(k[5:])
+                tv = _parse_int_safe(v)
+                if idx is not None and tv is not None and 0 <= tv < num_frames:
+                    tile_entries.append((idx, tv))
+            elif k.startswith("duration."):
+                idx = _parse_int_safe(k[9:])
+                dv = _parse_int_safe(v)
+                if idx is not None and dv is not None:
+                    dur_overrides[idx] = max(1, dv)
+
+        frames_spec: list[Any] | None = None
+        if tile_entries:
+            tile_entries.sort(key=lambda pair: pair[0])
+            frames_spec = []
+            for step_idx, tv in tile_entries:
+                step_dur = dur_overrides.get(step_idx, default_dur)
+                if step_dur != default_dur:
+                    frames_spec.append({"index": tv, "time": step_dur})
+                else:
+                    frames_spec.append(tv)
+        elif dur_overrides:
+            frames_spec = []
+            for fi in range(num_frames):
+                step_dur = dur_overrides.get(fi, default_dur)
+                if step_dur != default_dur:
+                    frames_spec.append({"index": fi, "time": step_dur})
+                else:
+                    frames_spec.append(fi)
+
+        converted_this_prop = 0
+        for out_spec in entry.get("outputs", []):
+            if out_spec.get("multipart") or "box" not in out_spec:
+                continue
+            bx, by, bw, bh, tw, th = out_spec["box"]
+            sx1 = round(bx * dst_w / tw)
+            sy1 = round(by * dst_h / th)
+            sx2 = max(sx1 + 1, round((bx + bw) * dst_w / tw))
+            sy2 = max(sy1 + 1, round((by + bh) * dst_h / th))
+            sw, sh = sx2 - sx1, sy2 - sy1
+
+            ix1 = max(ax, sx1)
+            iy1 = max(ay, sy1)
+            ix2 = min(ax + aw, sx2)
+            iy2 = min(ay + ah, sy2)
+            if ix2 <= ix1 or iy2 <= iy1:
+                continue
+
+            out_path = pack_root / out_spec["output"]
+            if out_path.is_file():
+                existing = _open_rgba(out_path)
+                if existing is not None:
+                    if existing.width == sw and existing.height > sh:
+                        base_frame = existing.crop((0, 0, sw, sh))
+                    elif existing.size != (sw, sh):
+                        base_frame = existing.resize((sw, sh), Image.Resampling.NEAREST)
+                    else:
+                        base_frame = existing
+                else:
+                    base_frame = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+            else:
+                base_frame = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+
+            rel_dx = ix1 - sx1
+            rel_dy = iy1 - sy1
+            crop_x1 = ix1 - ax
+            crop_y1 = iy1 - ay
+            crop_x2 = ix2 - ax
+            crop_y2 = iy2 - ay
+
+            if num_frames == 1 and not (frames_spec and len(frames_spec) >= 2):
+                frame = base_frame.copy()
+                sub = from_img.crop((crop_x1, crop_y1, crop_x2, crop_y2))
+                frame.paste(sub, (rel_dx, rel_dy))
+                if skip_empty_sprites and _is_fully_transparent(frame):
+                    continue
+                _save_png(frame, out_path)
+                converted_this_prop += 1
+                continue
+
+            strip = Image.new("RGBA", (sw, sh * num_frames), (0, 0, 0, 0))
+            for fi in range(num_frames):
+                anim_fr = from_img.crop((0, fi * ah, aw, (fi + 1) * ah))
+                sub = anim_fr.crop((crop_x1, crop_y1, crop_x2, crop_y2))
+                frame = base_frame.copy()
+                # Exact glTexSubImage2D semantics: overwrite target sub-rectangle directly
+                frame.paste(sub, (rel_dx, rel_dy))
+                strip.paste(frame, (0, fi * sh))
+
+            if skip_empty_sprites and _is_fully_transparent(strip):
+                continue
+
+            _save_png(strip, out_path)
+
+            # Merge animation block into existing .png.mcmeta (preserving gui.scaling nine_slice!)
+            meta_path = out_path.with_name(out_path.name + ".mcmeta")
+            meta_data: dict[str, Any] = {}
+            if meta_path.is_file():
+                parsed, _, err = read_json_lenient(meta_path)
+                if not err and isinstance(parsed, dict):
+                    meta_data = parsed
+            elif "metadata" in out_spec and isinstance(out_spec["metadata"], dict):
+                meta_data = copy.deepcopy(out_spec["metadata"])
+
+            anim_section: dict[str, Any] = {"frametime": default_dur}
+            # Explicit pixel width/height REQUIRED for non-square GUI sprites (e.g. 182x22 hotbar, 200x20 button)
+            if sw != sh:
+                anim_section["width"] = sw
+                anim_section["height"] = sh
+            if interp:
+                anim_section["interpolate"] = True
+            if frames_spec:
+                anim_section["frames"] = frames_spec
+
+            meta_data["animation"] = anim_section
+            write_json_strict(meta_path, meta_data)
+            converted_this_prop += 1
+            stats["sprites_animated"] += 1
+
+        if converted_this_prop > 0:
+            stats["props_converted"] += 1
+            # Remove now-obsolete .properties targeting sheets deleted in 1.20.2+ (widgets.png / icons.png / etc.)
+            if entry.get("delete_source"):
+                prop_file.unlink(missing_ok=True)
+
+    return stats

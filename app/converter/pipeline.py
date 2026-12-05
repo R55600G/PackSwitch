@@ -23,6 +23,7 @@ from .image_ops import (
     convert_creative_tabs_1_19_3,
     convert_enchant_glint_1_15,
     convert_map_icons_1_13,
+    convert_optifine_anim_to_sprites_1_20_2,
     convert_redstone_dust_1_9_backwards,
     convert_redstone_dust_1_9_forwards,
     convert_title_logo_1_20,
@@ -138,6 +139,77 @@ def _crossed_down(a: VersionInfo, b: VersionInfo, threshold: int) -> bool:
     return a.order >= threshold > b.order
 
 
+def _sanitize_resource_segment(seg: str) -> str:
+    """Sanitize a single file/folder name to legal Minecraft 1.11+ ResourceLocation characters."""
+    s = seg.lower().replace(" ", "_").replace("(", "").replace(")", "")
+    return re.sub(r"[^a-z0-9._\-]", "_", s)
+
+
+def _rewrite_optifine_path_ref(
+    raw_val: str,
+    b13: dict[str, str],
+    i13: dict[str, str],
+    apply_1_13_renames: bool = True,
+) -> str:
+    """Sanitize & migrate an OptiFine/MCPatcher .properties file path reference for >= 1.13."""
+    val = raw_val.strip().replace("\\", "/")
+    if not val:
+        return raw_val
+
+    ns = ""
+    rest = val
+    if ":" in rest and not rest.startswith(("./", "~/")):
+        cand_ns, cand_rest = rest.split(":", 1)
+        if cand_ns.lower() == "minecraft":
+            ns = "minecraft:"
+            rest = cand_rest
+        elif "/" not in cand_ns:
+            # Non-minecraft custom namespace: leave untouched
+            return raw_val
+
+    prefix = ""
+    if rest.startswith("./"):
+        prefix = "./"
+        rest = rest[2:]
+    elif rest.startswith("~/"):
+        prefix = "~/"
+        rest = rest[2:]
+    elif rest.startswith("/"):
+        prefix = "/"
+        rest = rest[1:]
+
+    # Migrate mcpatcher/ -> optifine/ anywhere in path segments
+    parts = [p for p in rest.split("/") if p]
+    new_parts: list[str] = []
+    for seg in parts:
+        if seg in (".", ".."):
+            new_parts.append(seg)
+        elif seg.lower() == "mcpatcher":
+            new_parts.append("optifine")
+        else:
+            new_parts.append(_sanitize_resource_segment(seg))
+
+    rebuilt = "/".join(new_parts)
+
+    # Apply 1.13 textures/blocks -> textures/block and textures/items -> textures/item renames
+    if apply_1_13_renames or "textures/blocks/" in rebuilt or "textures/items/" in rebuilt:
+        for old_dir, new_dir, rmap in (
+            ("textures/blocks/", "textures/block/", b13),
+            ("textures/items/", "textures/item/", i13),
+        ):
+            idx = rebuilt.find(old_dir)
+            if idx != -1:
+                head = rebuilt[:idx]
+                tail = rebuilt[idx + len(old_dir):]
+                if "/" not in tail:
+                    base, dot, ext = tail.partition(".")
+                    tail = rmap.get(base, base) + (dot + ext if dot else "")
+                rebuilt = head + new_dir + tail
+                break
+
+    return f"{ns}{prefix}{rebuilt}"
+
+
 def _sanitize_filenames_lowercase(pack_root: Path, preserve_legacy_lang: bool = False) -> int:
     """Enforce legal lowercase ResourceLocation paths (1.11+) safely on Windows NTFS."""
     assets = pack_root / "assets"
@@ -153,16 +225,13 @@ def _sanitize_filenames_lowercase(pack_root: Path, preserve_legacy_lang: bool = 
         for fname in filenames:
             if preserve_legacy_lang and is_lang_dir and fname.lower().endswith(".lang"):
                 continue
-            new_name = fname.lower().replace(" ", "_").replace("(", "").replace(")", "")
-            # Replace any remaining illegal chars except dot/hyphen/underscore
-            new_name = re.sub(r"[^a-z0-9._\-]", "_", new_name)
+            new_name = _sanitize_resource_segment(fname)
             if new_name != fname:
                 if rename_case_safe(p / fname, p / new_name):
                     changed += 1
 
         for dname in dirnames:
-            new_dname = dname.lower().replace(" ", "_").replace("(", "").replace(")", "")
-            new_dname = re.sub(r"[^a-z0-9._\-]", "_", new_dname)
+            new_dname = _sanitize_resource_segment(dname)
             if new_dname != dname:
                 if rename_case_safe(p / dname, p / new_dname):
                     changed += 1
@@ -922,13 +991,14 @@ def _convert_lang_files(pack_root: Path, src_v: VersionInfo, dst_v: VersionInfo,
 
 
 def _convert_optifine_mcpatcher(pack_root: Path, src_v: VersionInfo, dst_v: VersionInfo, forwards: bool) -> int:
-    """Migrate mcpatcher <-> optifine folders and update .properties safely (never touching PNGs)."""
+    """Migrate mcpatcher <-> optifine folders and sanitize .properties paths (sky/anim/cit)."""
     mc = pack_root / "assets" / "minecraft"
     if not mc.is_dir():
         return 0
     changed = 0
 
-    if forwards and _crossed(src_v, dst_v, 160):
+    if forwards and dst_v.order >= 160:
+        crossed_1_13 = _crossed(src_v, dst_v, 160)
         mcp = mc / "mcpatcher"
         opt = mc / "optifine"
         if mcp.is_dir():
@@ -949,6 +1019,18 @@ def _convert_optifine_mcpatcher(pack_root: Path, src_v: VersionInfo, dst_v: Vers
                     rename_case_safe(opt / "mob", target_ent)
                 changed += 1
 
+            # Relocate misplaced root sky/*.properties (+ sibling pngs) into sky/world0/ when world0/ absent
+            sky_dir = opt / "sky"
+            if sky_dir.is_dir() and not (sky_dir / "world0").is_dir():
+                root_sky_props = [f for f in sky_dir.iterdir() if f.is_file() and f.suffix.lower() == ".properties"]
+                if root_sky_props:
+                    w0 = sky_dir / "world0"
+                    w0.mkdir(parents=True, exist_ok=True)
+                    for child in list(sky_dir.iterdir()):
+                        if child.is_file():
+                            rename_case_safe(child, w0 / child.name)
+                            changed += 1
+
             b13 = _load_data("renames_forwards.json")["blocks"]["1_13"]
             i13 = _load_data("renames_forwards.json")["items"]["1_13"]
             ids_reg = _load_data("legacy_ids.json").get("regular", {})
@@ -957,29 +1039,30 @@ def _convert_optifine_mcpatcher(pack_root: Path, src_v: VersionInfo, dst_v: Vers
                 text = read_text_tolerant(prop_file)
                 lines = []
                 file_changed = False
+                is_sky_prop = sky_dir.is_dir() and sky_dir in prop_file.parents
+                has_source_key = False
+
                 for line in text.splitlines():
-                    if "=" not in line or line.lstrip().startswith("#"):
+                    if "=" not in line or line.lstrip().startswith(("#", "!")):
                         lines.append(line)
                         continue
                     k, v = line.split("=", 1)
                     ks = k.strip()
                     vs = v.strip()
-                    if ks == "texture" or ks.startswith("texture."):
-                        nv = vs
-                        if nv.startswith("textures/blocks/"):
-                            stem = nv[len("textures/blocks/"):]
-                            base, dot, ext = stem.partition(".")
-                            nv = "textures/block/" + b13.get(base, base) + (dot + ext if dot else "")
-                        elif nv.startswith("textures/items/"):
-                            stem = nv[len("textures/items/"):]
-                            base, dot, ext = stem.partition(".")
-                            nv = "textures/item/" + i13.get(base, base) + (dot + ext if dot else "")
-                        elif "mcpatcher/" in nv:
-                            nv = nv.replace("mcpatcher/", "optifine/")
+
+                    if ks in ("source", "from", "to", "texture") or ks.startswith("texture."):
+                        if ks == "source":
+                            has_source_key = True
+                        nv = _rewrite_optifine_path_ref(vs, b13, i13, apply_1_13_renames=crossed_1_13)
                         if nv != vs:
                             line = f"{ks}={nv}"
                             file_changed = True
-                    elif ks in ("matchItems", "items", "matchBlocks"):
+                    elif is_sky_prop and ks == "blend":
+                        nv = vs.lower()
+                        if nv != vs:
+                            line = f"{ks}={nv}"
+                            file_changed = True
+                    elif crossed_1_13 and ks in ("matchItems", "items", "matchBlocks"):
                         tokens = vs.split()
                         new_tokens = []
                         tok_changed = False
@@ -992,11 +1075,20 @@ def _convert_optifine_mcpatcher(pack_root: Path, src_v: VersionInfo, dst_v: Vers
                         if tok_changed:
                             line = f"{ks}={' '.join(new_tokens)}"
                             file_changed = True
-                    elif ks == "metadata":
+                    elif crossed_1_13 and ks == "metadata":
                         # Obsolete numeric metadata in 1.13+
                         file_changed = True
                         continue
                     lines.append(line)
+
+                # In legacy OptiFine custom sky, omitting source= implicitly binds ./<stem>.png;
+                # write it explicitly for stricter modern OptiFine / Interop parsers.
+                if is_sky_prop and not has_source_key:
+                    sibling_png = prop_file.parent / f"{prop_file.stem}.png"
+                    if sibling_png.is_file():
+                        lines.append(f"source=./{sibling_png.name}")
+                        file_changed = True
+
                 if file_changed:
                     prop_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
                     changed += 1
@@ -1376,12 +1468,34 @@ def convert_pack(
 
             if _crossed(source_v, target_v, 232):
                 s20_spec = _load_data("slicer_1_20_2.json")
+                # Snapshot sheet sizes BEFORE slicer deletes source sheets (needed for P1 OptiFine anim conversion)
+                sheet_sizes_20: dict[str, tuple[int, int]] = {}
+                for _ent in s20_spec["slices"]:
+                    _in_rel = _ent["input"]
+                    _in_p = pack_root / _in_rel
+                    if _in_p.is_file():
+                        try:
+                            from PIL import Image as _PILImage
+
+                            with _PILImage.open(_in_p) as _im:
+                                sheet_sizes_20[_in_rel.lower()] = _im.size
+                        except Exception:
+                            pass
                 s20 = run_slicer_spec(pack_root, s20_spec["slices"], skip_empty_sprites=options.skip_empty_sprites)
+                anim20 = convert_optifine_anim_to_sprites_1_20_2(
+                    pack_root,
+                    s20_spec["slices"],
+                    sheet_sizes_20,
+                    skip_empty_sprites=options.skip_empty_sprites,
+                )
                 for src_rel, dst_rel in s20_spec.get("moves", []):
                     move_asset_with_mcmeta(pack_root / src_rel, pack_root / dst_rel)
                 clips_n = run_clips_1_20_2(pack_root, s20_spec.get("clips", []))
-                if s20["sprites_created"] or clips_n:
-                    tex_details.append(f"1.20.2 官方 GUI 切片 {s20['sprites_created']} 张、容器裁切 {clips_n} 张")
+                if s20["sprites_created"] or clips_n or anim20["sprites_animated"]:
+                    msg = f"1.20.2 官方 GUI 切片 {s20['sprites_created']} 张、容器裁切 {clips_n} 张"
+                    if anim20["sprites_animated"]:
+                        msg += f"、动态 HUD 转原版精灵动画 {anim20['sprites_animated']} 项"
+                    tex_details.append(msg)
 
             if _crossed(source_v, target_v, 236):
                 s205 = run_slicer_spec(pack_root, _load_data("slicer_1_20_5.json"), skip_empty_sprites=options.skip_empty_sprites)
