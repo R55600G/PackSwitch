@@ -177,6 +177,20 @@ class DesktopBridge:
         _apply_windows_titlebar_theme(theme == "dark")
         return True
 
+    def consume_dropped_paths(self) -> list[str]:
+        """Pop native full file/folder paths captured by WebView2 FilesDropped without DOM serialization."""
+        try:
+            from webview.dom import _dnd_state
+
+            paths_list = _dnd_state.get("paths")
+            if not paths_list:
+                return []
+            raw = list(paths_list)
+            paths_list.clear()
+            return [full_path for _name, full_path in raw if full_path]
+        except Exception:
+            return []
+
 
 def _launch_edge_app_fallback(url: str) -> None:
     """Fallback to Microsoft Edge --app window with 100% project-isolated profile."""
@@ -256,8 +270,21 @@ def run_desktop(web_only: bool = False, port: int | None = None) -> None:
         )
         set_desktop_window(window)
 
-        # Register native full-path drag-and-drop hook on DOM load!
+        # Enable zero-overhead native full-path drag-and-drop on Edge WebView2!
+        # NOTE: Never bind window.dom.document.events.dragover/drop on Windows WebView2 because
+        # pywebview's DOMEventHandler serializes the ENTIRE document DOM tree (domJSON.toJSON)
+        # on every event (60x/s during dragover!), causing multi-second freezes on drop.
         def _bind_dnd() -> None:
+            if os.name == "nt":
+                try:
+                    from webview.dom import _dnd_state
+
+                    _dnd_state["num_listeners"] = max(1, int(_dnd_state.get("num_listeners", 0)) + 1)
+                    return
+                except Exception:
+                    pass
+
+            # Non-Windows fallback (only drop, never dragover)
             import json
             from webview.dom import DOMEventHandler
 
@@ -268,8 +295,7 @@ def run_desktop(web_only: bool = False, port: int | None = None) -> None:
                     f"void (window.__onNativeFileDrop && window.__onNativeFileDrop({json.dumps(paths)}));"
                 )
 
-            window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
-            window.dom.document.events.drop += DOMEventHandler(_on_drop, True, True)
+            window.dom.document.events.drop += DOMEventHandler(_on_drop, True, False)
 
         def _on_shown() -> None:
             _capture_win32_hwnd(window)

@@ -1236,11 +1236,12 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
   justify-content: center;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.12s ease;
 }
 .drag-overlay.visible { opacity: 1; pointer-events: all; }
 
 .drag-overlay-sheet {
+  pointer-events: none;
   padding: 40px 56px;
   border-radius: var(--radius-xl);
   background: var(--bg-card);

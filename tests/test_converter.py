@@ -564,7 +564,7 @@ def test_desktop_bridge_has_no_recursive_non_callable_attributes():
 
     bridge = DesktopBridge()
     public_attrs = [name for name in dir(bridge) if not name.startswith("_")]
-    assert set(public_attrs) == {"get_environment_info", "set_window_theme"}
+    assert set(public_attrs) == {"get_environment_info", "set_window_theme", "consume_dropped_paths"}
     for name in public_attrs:
         val = getattr(bridge, name)
         assert inspect.ismethod(val) or inspect.isfunction(val), (
@@ -572,6 +572,17 @@ def test_desktop_bridge_has_no_recursive_non_callable_attributes():
         )
     info = bridge.get_environment_info()
     assert "webview_cache" in info and "platform" in info
+
+    # Verify consume_dropped_paths pops paths cleanly without mangling '%' chars
+    try:
+        from webview.dom import _dnd_state
+
+        _dnd_state["paths"].clear()
+        _dnd_state["paths"].append(("100%_pack.zip", r"D:\Packs\100%_pack.zip"))
+        assert bridge.consume_dropped_paths() == [r"D:\Packs\100%_pack.zip"]
+        assert bridge.consume_dropped_paths() == []
+    except ImportError:
+        pass
 
 
 def test_api_upload_and_dialog_ui_thread_marshalling(tmp_path: Path):

@@ -175,17 +175,50 @@
       state.dragDepth++;
       showDragOverlay();
     });
-    window.addEventListener("dragover", (e) => { e.preventDefault(); });
+    window.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
     window.addEventListener("dragleave", (e) => {
       e.preventDefault();
       state.dragDepth = Math.max(0, state.dragDepth - 1);
       if (state.dragDepth === 0) hideDragOverlay();
     });
+    window.addEventListener("dragend", hideDragOverlay);
+    window.addEventListener("blur", hideDragOverlay);
     window.addEventListener("drop", async (e) => {
       e.preventDefault();
       hideDragOverlay();
+
+      const rawFiles = e.dataTransfer?.files;
+      // Fast-path for Windows Edge WebView2: directly forward native CoreWebView2File handles
+      // with zero DOM serialization and instant overlay dismissal.
+      if (
+        window.pywebview?.platform === "edgechromium" &&
+        window.chrome?.webview?.postMessageWithAdditionalObjects &&
+        window.pywebview?.api?.consume_dropped_paths
+      ) {
+        if (rawFiles && rawFiles.length) {
+          try {
+            window.chrome.webview.postMessageWithAdditionalObjects("FilesDropped", rawFiles);
+            const paths = await window.pywebview.api.consume_dropped_paths();
+            if (Array.isArray(paths) && paths.length) {
+              for (const p of paths) await addPackByPath(p);
+              return;
+            }
+          } catch {
+            // Fall through to upload fallback for zip files
+          }
+        }
+        const zipFiles = Array.from(rawFiles || []).filter(
+          (f) => f.size > 0 && f.name.toLowerCase().endsWith(".zip")
+        );
+        for (const f of zipFiles) await addPackByUpload(f);
+        return;
+      }
+
       if (window.pywebview) return;
-      const files = Array.from(e.dataTransfer?.files || []);
+      const files = Array.from(rawFiles || []);
       for (const f of files) await addPackByUpload(f);
     });
   }
